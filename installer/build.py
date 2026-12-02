@@ -45,7 +45,7 @@ def generate(payload, architecture, version, file):
     element(product, "Package", InstallerVersion="500", Compressed="yes", InstallScope="perMachine",
             Platform=architecture, Description="PC Pulse monitoring for Windows")
     element(product, "MajorUpgrade", DowngradeErrorMessage="A newer version of PC Pulse is already installed.")
-    element(product, "MediaTemplate", EmbedCab="yes", CompressionLevel="high")
+    element(product, "MediaTemplate", EmbedCab="yes", CompressionLevel="mszip")
     element(product, "Icon", Id="Pulse.ico", SourceFile=str(Path(__file__).parents[1] / "desktop/Assets/Pulse.ico"))
     element(product, "Property", Id="ARPPRODUCTICON", Value="Pulse.ico")
     element(product, "Property", Id="ARPNOMODIFY", Value="1")
