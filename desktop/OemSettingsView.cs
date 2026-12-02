@@ -74,7 +74,8 @@ internal sealed class OemSettingsView : StackPanel
         var mode = Select(card, EffectNames.Select(e => e.Name).ToArray(), 0, "Ефект");
         var color = Field(card, "Основний колір · #RRGGBB", "");
         var color2 = Field(card, "Другий колір (перелив) · #RRGGBB", "");
-        var preview = new Border { Height = 18, CornerRadius = new CornerRadius(4), Margin = new Thickness(0, 8, 0, 0) };
+        card.Children.Add(new TextBlock { Text = "Попередній перегляд ефекту", Margin = new Thickness(0, 10, 0, 2), Opacity = 0.8 });
+        var preview = new Border { Height = 26, CornerRadius = new CornerRadius(6), Margin = new Thickness(0, 2, 0, 0) };
         card.Children.Add(preview);
         var speedLabel = new TextBlock { Margin = new Thickness(0, 10, 0, 2) };
         var speed = new Slider { Minimum = 0.25, Maximum = 4, TickFrequency = 0.25, IsSnapToTickEnabled = true };
@@ -83,12 +84,26 @@ internal sealed class OemSettingsView : StackPanel
         card.Children.Add(speed);
         var note = new TextBlock { TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 6, 0, 0) };
 
-        void UpdatePreview()
+        // Live preview: runs the same frame function the agent uses for the keyboard.
+        var previewBrush = new System.Windows.Media.SolidColorBrush();
+        preview.Background = previewBrush;
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+        var timer = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromMilliseconds(50) };
+        timer.Tick += (_, _) =>
         {
-            if (TryReadColor(color.Text, out var rgb))
-                preview.Background = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(
-                    (byte)(rgb >> 16), (byte)(rgb >> 8), (byte)rgb));
-        }
+            if (!preview.IsVisible)
+                return;
+            var c1 = TryReadColor(color.Text, out var a) ? a : 0xFFFFFF;
+            var c2 = TryReadColor(color2.Text, out var b) ? b : 0xFFFFFF;
+            var t = clock.Elapsed.TotalSeconds;
+            var demo = new KeyboardEffectProfile("preview", EffectNames[Math.Max(0, mode.SelectedIndex)].Mode,
+                $"#{c1:X6}", $"#{c2:X6}", speed.Value);
+            var flash = 1 - t % 1.5 / 1.5; // simulated key press every 1.5 s
+            var frame = KeyboardEffects.Frame(demo, t, new EffectInputs(new KeyboardColor(0, 255, 0), flash, 0.5 + 0.5 * Math.Sin(t / 2), 0.6 + 0.3 * Math.Sin(t * 7)));
+            previewBrush.Color = System.Windows.Media.Color.FromRgb(frame.Red, frame.Green, frame.Blue);
+        };
+        preview.Loaded += (_, _) => timer.Start();
+        preview.Unloaded += (_, _) => timer.Stop();
         void Fill()
         {
             var p = status.Profiles[Math.Max(0, profile.SelectedIndex)];
@@ -97,10 +112,8 @@ internal sealed class OemSettingsView : StackPanel
             color.Text = p.Color;
             color2.Text = p.Color2;
             speed.Value = p.Speed;
-            UpdatePreview();
         }
         profile.SelectionChanged += (_, _) => Fill();
-        color.TextChanged += (_, _) => UpdatePreview();
         Fill();
 
         TextBox? target = null;
@@ -114,6 +127,17 @@ internal sealed class OemSettingsView : StackPanel
                 target.Text = $"#{picker.Color.R:X2}{picker.Color.G:X2}{picker.Color.B:X2}";
             return Task.CompletedTask;
         }
+        var swatches = new WrapPanel { Margin = new Thickness(0, 8, 0, 0) };
+        foreach (var hex in new[] { "#FFFFFF", "#0096FF", "#00E5FF", "#28E87D", "#FFD000", "#FF7F00", "#FF2727", "#FF55AA", "#9747FF" })
+        {
+            TryReadColor(hex, out var rgb);
+            var dot = new Button { Width = 30, Height = 30, MinHeight = 30, Padding = new Thickness(0), Margin = new Thickness(0, 0, 6, 0),
+                ToolTip = hex, Background = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb((byte)(rgb >> 16), (byte)(rgb >> 8), (byte)rgb)) };
+            System.Windows.Automation.AutomationProperties.SetName(dot, "Колір " + hex);
+            dot.Click += (_, _) => color.Text = hex;
+            swatches.Children.Add(dot);
+        }
+        card.Children.Add(swatches);
         var buttons = new WrapPanel();
         buttons.Children.Add(Button("Обрати основний колір", () => Pick(color)));
         buttons.Children.Add(Button("Обрати другий колір", () => Pick(color2)));
