@@ -22,6 +22,9 @@ sealed class KeyboardTemperatureIndicator
     private long attemptedAt;
     private long restoreAttemptedAt;
 
+    // When set and returning true, the effect engine re-applies the user's profile instead of the OEM colour.
+    public Func<bool>? HandsBackToProfile { get; set; }
+
     public KeyboardTemperatureIndicator(MetricsSampler sampler)
     {
         this.sampler = sampler;
@@ -117,7 +120,7 @@ sealed class KeyboardTemperatureIndicator
 
     public void Restore()
     {
-        if (applied >= 0 && sampler.ChangeKeyboardColor(null))
+        if (applied >= 0 && (HandsBackToProfile?.Invoke() == true || sampler.ChangeKeyboardColor(null)))
         {
             applied = -1;
             attempted = -1;

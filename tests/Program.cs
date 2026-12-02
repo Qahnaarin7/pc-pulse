@@ -60,6 +60,34 @@ if (!Gpu3DActivity.TryGetProcess("pid_824_luid_0x00000000_0x0000FCFD_phys_0_eng_
     throw new InvalidOperationException("Only the per-process 3D engine should count");
 Console.WriteLine("Keyboard 3D policy checks passed.");
 
+var calm = new EffectInputs(new KeyboardColor(255, 255, 255), 0, 0, 0.75);
+foreach (var profile in KeyboardEffects.Defaults())
+{
+    if (!profile.IsValid)
+        throw new InvalidOperationException($"Default profile {profile.Name} must be valid");
+    for (var time = 0.0; time < 10; time += 0.37)
+    {
+        var frame = KeyboardEffects.Frame(profile, time, calm);
+        if (Math.Max(frame.Red, Math.Max(frame.Green, frame.Blue)) < 4)
+            throw new InvalidOperationException($"{profile.Name} must never send black, which the EC ignores");
+    }
+}
+var fixedBlue = new KeyboardEffectProfile("Test", "static", "#0096FF", "#000000", 1);
+if (KeyboardEffects.Frame(fixedBlue, 3, calm) != new KeyboardColor(0, 150, 255))
+    throw new InvalidOperationException("Static profile must keep its colour");
+var reactive = fixedBlue with { Mode = "reactive" };
+if (KeyboardEffects.Frame(reactive, 0, calm with { FlashColor = new KeyboardColor(0, 255, 0), FlashLevel = 1 }) != new KeyboardColor(0, 255, 0))
+    throw new InvalidOperationException("A fresh key press must show its group colour");
+if (new KeyboardEffectProfile("", "static", "#FFFFFF", "#FFFFFF", 1).IsValid ||
+    new KeyboardEffectProfile("X", "disco", "#FFFFFF", "#FFFFFF", 1).IsValid ||
+    new KeyboardEffectProfile("X", "static", "red", "#FFFFFF", 1).IsValid ||
+    new KeyboardEffectProfile("X", "static", "#FFFFFF", "#FFFFFF", 9).IsValid)
+    throw new InvalidOperationException("Invalid profiles must be rejected");
+if (KeyActivityHook.Group(0x57) != KeyGroup.Movement || KeyActivityHook.Group(0x51) != KeyGroup.Letters ||
+    KeyActivityHook.Group(0x35) != KeyGroup.Digits || KeyActivityHook.Group(0x0D) != KeyGroup.Enter)
+    throw new InvalidOperationException("Key groups must map as documented");
+Console.WriteLine("Keyboard effect checks passed.");
+
 void ExpectActivity(bool expected, string description)
 {
     if (graphics.Active != expected)

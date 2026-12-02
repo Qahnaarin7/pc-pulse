@@ -301,6 +301,7 @@ public final class MainActivity extends Activity {
             add(content, menu, 12);
             if (settingsSection == 1) {
                 renderProtectionSettings(content);
+                renderLightingSettings(content);
                 renderKeyboardSettings(content);
                 renderSystemControls(content);
                 renderOemSettings(content);
@@ -645,6 +646,151 @@ public final class MainActivity extends Activity {
             return "На цій адресі відповідає старий агент. Перезапустіть PC Pulse на ПК.";
         }
         return "ПК не відповідає. Перевірте, чи запущено PC Pulse на Windows.";
+    }
+
+
+    private static final String[] LIGHTING_MODES = {"oem", "static", "breathing", "rainbow", "pulse", "two-color",
+            "candle", "police", "reactive", "typing"};
+    private static final String[] LIGHTING_NAMES = {"Колір Control Center", "Статичний колір", "Дихання", "Веселка",
+            "Пульс", "Перелив двох кольорів", "Свічка", "Поліція", "Реакція на клавіші", "Швидкість друку"};
+    private static final String[] PRESET_NAMES = {"Білий", "Блакитний", "Фіолетовий", "Рожевий", "Помаранчевий", "Зелений", "Червоний"};
+    private static final String[] PRESET_CODES = {"#FFFFFF", "#329DFF", "#9747FF", "#FF55AA", "#FF7F00", "#28E87D", "#FF2727"};
+
+    private static String lightingOwner(String owner) {
+        switch (owner) {
+            case "effects": return "Зараз світить вибраний профіль PC Pulse.";
+            case "temperature": return "Йде 3D-навантаження: клавіатура показує температуру. Профіль повернеться після гри.";
+            case "conflict": return "На ПК запущено KbRgb. Закрийте її, щоб PC Pulse керував підсвіткою.";
+            case "oem": return "Використовується колір, збережений у Control Center.";
+            default: return "Підсвітка недоступна на цьому ПК.";
+        }
+    }
+
+    private void renderLightingSettings(LinearLayout content) {
+        PcConnection endpoint = pc;
+        LinearLayout section = column();
+        add(content, section, 14);
+        TextView note = label("", 13, palette.muted, false);
+        note.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+        LinearLayout forms = column();
+        OemRequest request = change -> {
+            if (endpoint != pc || !forms.isEnabled()) {
+                return;
+            }
+            forms.setEnabled(false);
+            note.setText(change == null ? "Зчитую профілі підсвітки…" : "Застосовую…");
+            endpoint.updateNetwork(this);
+            network.execute(() -> {
+                try {
+                    JSONObject reply = change == null ? endpoint.lightingStatus() : endpoint.saveLighting(change);
+                    handler.post(() -> {
+                        forms.setEnabled(true);
+                        if (endpoint != pc || !section.isAttachedToWindow()) {
+                            return;
+                        }
+                        showLightingForm(forms, reply, note);
+                        note.setText(!reply.optBoolean("supported") ? "Підсвітка недоступна на цьому ПК."
+                                : change == null ? "" : "Застосовано.");
+                    });
+                } catch (Exception error) {
+                    handler.post(() -> {
+                        forms.setEnabled(true);
+                        String message = error instanceof PcConnection.ServerResponseException
+                                && ((PcConnection.ServerResponseException) error).status == 409
+                                ? "ПК не прийняв зміну. Перевірте назву й кольори." : protectionError(error);
+                        note.setText(message);
+                    });
+                }
+            });
+        };
+        forms.setTag(request);
+        add(section, note, 6);
+        add(section, forms, 0);
+        section.post(() -> {
+            if (section.isAttachedToWindow()) {
+                request.send(null);
+            }
+        });
+    }
+
+    private void showLightingForm(LinearLayout forms, JSONObject status, TextView note) {
+        forms.removeAllViews();
+        if (!status.optBoolean("supported")) {
+            return;
+        }
+        JSONArray list = status.optJSONArray("profiles");
+        if (list == null || list.length() == 0) {
+            return;
+        }
+        String[] names = new String[list.length()];
+        for (int i = 0; i < names.length; i++) {
+            names[i] = list.optJSONObject(i).optString("name");
+        }
+        LinearLayout form = oemCard(forms, "Підсвітка клавіатури");
+        add(form, label(lightingOwner(status.optString("owner")), 14, palette.muted, false), 6);
+        int activeIndex = Math.max(0, java.util.Arrays.asList(names).indexOf(status.optString("active")));
+        int[] chosen = oemChoice(form, "Профіль", names, activeIndex);
+        add(form, button("Увімкнути вибраний профіль", true, () -> sendLighting(forms, note,
+                () -> new JSONObject().put("activate", names[chosen[0]]))), 8);
+
+        JSONObject current = list.optJSONObject(activeIndex);
+        add(form, label("Редагування активного профілю", 15, palette.text, true), 16);
+        EditText name = oemField(form, "Назва профілю", current.optString("name"));
+        int[] mode = oemChoice(form, "Ефект", LIGHTING_NAMES,
+                java.util.Arrays.asList(LIGHTING_MODES).indexOf(current.optString("mode")));
+        EditText color = oemField(form, "Основний колір · #RRGGBB", current.optString("color"));
+        add(form, button("Готові кольори", false, () -> new AlertDialog.Builder(this).setTitle("Основний колір")
+                .setItems(PRESET_NAMES, (dialog, index) -> color.setText(PRESET_CODES[index]))
+                .setNegativeButton("Скасувати", null).show()), 6);
+        View swatch = new View(this);
+        GradientDrawable swatchShape = new GradientDrawable();
+        swatchShape.setCornerRadius(dp(6));
+        swatch.setBackground(swatchShape);
+        Runnable paint = () -> {
+            String hex = color.getText().toString().trim().replace("#", "");
+            if (hex.matches("[0-9a-fA-F]{6}")) {
+                swatchShape.setColor(0xFF000000 | Integer.parseInt(hex, 16));
+            }
+        };
+        paint.run();
+        color.addTextChangedListener(new TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence s, int a, int b, int c) { }
+            @Override public void onTextChanged(CharSequence s, int a, int b, int c) { }
+            @Override public void afterTextChanged(Editable s) { paint.run(); }
+        });
+        form.addView(swatch, new LinearLayout.LayoutParams(MATCH, dp(18)));
+        EditText color2 = oemField(form, "Другий колір (перелив) · #RRGGBB", current.optString("color2"));
+        String[] speeds = {"0.25", "0.5", "0.75", "1", "1.5", "2", "3", "4"};
+        int speedIndex = 3;
+        for (int i = 0; i < speeds.length; i++) {
+            if (Math.abs(Double.parseDouble(speeds[i]) - current.optDouble("speed", 1)) < 0.01) {
+                speedIndex = i;
+            }
+        }
+        int[] speed = oemChoice(form, "Швидкість ефекту", speeds, speedIndex);
+        add(form, button("Зберегти й увімкнути", true, () -> sendLighting(forms, note, () -> {
+            String c1 = color.getText().toString().trim().replace("#", "");
+            String c2 = color2.getText().toString().trim().replace("#", "");
+            String title = name.getText().toString().trim();
+            if (!c1.matches("[0-9a-fA-F]{6}") || !c2.matches("[0-9a-fA-F]{6}") || title.isEmpty() || title.length() > 40) {
+                throw new NumberFormatException();
+            }
+            return new JSONObject().put("save", new JSONObject().put("name", title).put("mode", LIGHTING_MODES[mode[0]])
+                    .put("color", "#" + c1.toUpperCase(java.util.Locale.ROOT)).put("color2", "#" + c2.toUpperCase(java.util.Locale.ROOT))
+                    .put("speed", Double.parseDouble(speeds[speed[0]])));
+        })), 10);
+        add(form, button("Видалити вибраний профіль", false, () -> sendLighting(forms, note,
+                () -> new JSONObject().put("delete", names[chosen[0]]))), 6);
+        add(form, label("Клавіатура однозонна, тому показує один колір. Під час ігор, якщо увімкнено температурну індикацію, "
+                + "підсвітка тимчасово показує температуру, а потім повертає цей профіль.", 13, palette.muted, false), 10);
+    }
+
+    private void sendLighting(LinearLayout forms, TextView note, OemFields fields) {
+        try {
+            ((OemRequest) forms.getTag()).send(fields.read());
+        } catch (Exception error) {
+            note.setText("Перевірте назву та кольори (#RRGGBB).");
+        }
     }
 
     private void renderKeyboardSettings(LinearLayout content) {

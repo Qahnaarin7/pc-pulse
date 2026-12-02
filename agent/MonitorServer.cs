@@ -96,6 +96,24 @@ static class MonitorServer
                 return Results.BadRequest();
             }
         });
+        app.MapGet("/v1/keyboard-lighting", () => protection.GetLighting());
+        app.MapPost("/v1/keyboard-lighting", (string payload) =>
+        {
+            if (payload.Length > 4096)
+                return Results.BadRequest();
+            try
+            {
+                var change = JsonSerializer.Deserialize<KeyboardLightingChange>(WebEncoders.Base64UrlDecode(payload), JsonSerializerOptions.Web);
+                if (change is null)
+                    return Results.BadRequest();
+                var status = protection.ConfigureLighting(change);
+                return status is null ? Results.Conflict() : Results.Ok(status);
+            }
+            catch (Exception error) when (error is FormatException or JsonException)
+            {
+                return Results.BadRequest();
+            }
+        });
         app.MapPost("/v1/keyboard-temperature", (bool enabled, int cpuWarm, int cpuHot, int gpuWarm, int gpuHot, bool? threeDOnly) =>
         {
             var requested = new KeyboardThresholds(enabled, cpuWarm, cpuHot, gpuWarm, gpuHot, threeDOnly);
