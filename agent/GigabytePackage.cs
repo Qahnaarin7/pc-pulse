@@ -7,7 +7,10 @@ static class GigabytePackage
     private const string Family = "CLEVOCO.FnhotkeysandOSD_6h6z29zh29qx0";
     private const int InsufficientBuffer = 122;
 
-    internal static string? FindLibrary()
+    internal static string? FindLibrary() => FindFile("InsydeDCHU.dll");
+
+    // Finds a vendor DLL in the Control Center package (CC40 first, then FnKey) and returns a verified local copy.
+    internal static string? FindFile(string name)
     {
         uint count = 0, characters = 0;
         if (GetPackagesByPackageFamily(Family, ref count, 0, ref characters, 0) != InsufficientBuffer ||
@@ -30,9 +33,11 @@ static class GigabytePackage
                 var path = new StringBuilder((int)length);
                 if (GetPackagePathByFullName(fullName, ref length, path) != 0)
                     continue;
-                var library = Path.Combine(path.ToString(), "FnKey", "CC40", "InsydeDCHU.dll");
-                if (File.Exists(library))
-                    return CacheLibrary(library);
+                foreach (var library in new[] { Path.Combine(path.ToString(), "FnKey", "CC40", name), Path.Combine(path.ToString(), "FnKey", name) })
+                {
+                    if (File.Exists(library))
+                        return CacheLibrary(library, name);
+                }
             }
             return null;
         }
@@ -43,13 +48,13 @@ static class GigabytePackage
         }
     }
 
-    private static string CacheLibrary(string library)
+    private static string CacheLibrary(string library, string name)
     {
         var bytes = File.ReadAllBytes(library);
         var hash = SHA256.HashData(bytes);
         var folder = Path.Combine(PairingIdentity.StateDirectory, "oem", Convert.ToHexString(hash));
         Directory.CreateDirectory(folder);
-        var target = Path.Combine(folder, "InsydeDCHU.dll");
+        var target = Path.Combine(folder, name);
         if (File.Exists(target) && SHA256.HashData(File.ReadAllBytes(target)).AsSpan().SequenceEqual(hash))
             return target;
         var pending = Path.Combine(folder, Guid.NewGuid() + ".tmp");

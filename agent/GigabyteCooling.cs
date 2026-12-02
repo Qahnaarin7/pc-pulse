@@ -153,6 +153,8 @@ sealed partial class GigabyteCooling : IDisposable
     {
         if (extendedLibrary != 0)
             NativeLibrary.Free(extendedLibrary);
+        if (airplaneLibrary != 0)
+            NativeLibrary.Free(airplaneLibrary);
         NativeLibrary.Free(library);
     }
 

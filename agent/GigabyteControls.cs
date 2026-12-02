@@ -6,9 +6,8 @@ sealed record OemCharge(string Mode, int Start, int Stop, int[] StartChoices, in
 sealed record OemFanPoint(int Temperature, int Duty);
 sealed record OemFanProfile(string Name, OemFanPoint[] Cpu, OemFanPoint[] Gpu);
 sealed record OemFanDuty(int? CpuPercent, int? GpuPercent);
-sealed record OemSwitches(bool? Webcam, bool? Touchpad, bool? Airplane);
 sealed record OemControls(OemKeyboard? Keyboard, OemCharge? Charge, string? Power, OemFanProfile[] FanProfiles,
-    OemFanDuty? FanDuty = null, OemSwitches? Switches = null);
+    OemFanDuty? FanDuty = null, OemPreferences? Preferences = null);
 sealed record OemChange(OemKeyboard? Keyboard = null, string? ChargeMode = null, int Start = 0, int Stop = 0,
     string? Power = null, OemFanProfile? Fan = null, string? Switch = null, bool SwitchOn = false);
 sealed record OemResult(bool Applied, string? Error, OemControls? Controls);
@@ -22,11 +21,11 @@ sealed partial class GigabyteCooling
     private static readonly byte[] BrightnessValues = [0, 47, 95, 143, 191];
 
     internal OemControls ReadControls() => new(ReadKeyboard(), ReadCharge(), PowerName(ReadSettingByte(1, 1)), ReadProfiles(),
-        ReadFanDuty(), ReadSwitches());
+        ReadFanDuty(), ReadPreferences());
 
     // Clevo WMI commands, documented in tuxedo-drivers (clevo_interfaces.h).
     private const int GetFanInfo1 = 0x63, GetFanInfo2 = 0x64;
-    private const int GetWebcam = 0x06, GetAirplane = 0x07, GetTouchpad = 0x09;
+    private const int GetWebcam = 0x06, GetTouchpad = 0x09;
     private const int SetWebcam = 0x22, SetTouchpad = 0x2A;
 
     private OemFanDuty? ReadFanDuty()
@@ -38,12 +37,6 @@ sealed partial class GigabyteCooling
     }
 
     private bool? ReadSwitch(int command) => ReadInteger(command) is int raw && (raw & 0xFF) is 0 or 1 ? (raw & 0xFF) == 1 : null;
-
-    private OemSwitches? ReadSwitches()
-    {
-        var switches = new OemSwitches(ReadSwitch(GetWebcam), ReadSwitch(GetTouchpad), ReadSwitch(GetAirplane));
-        return switches is { Webcam: null, Touchpad: null, Airplane: null } ? null : switches;
-    }
 
     private string? ApplySwitch(string name, bool on)
     {
@@ -87,7 +80,7 @@ sealed partial class GigabyteCooling
         else if (change.Power is { } power)
             error = thermalBusy ? "thermal" : ApplyPower(power);
         else if (change.Switch is { } toggle)
-            error = ApplySwitch(toggle, change.SwitchOn);
+            error = ApplyPreference(toggle, change.SwitchOn);
         else
             error = thermalBusy ? "thermal" : SaveFan(change.Fan!);
         return new OemResult(error is null, error, ReadControls());

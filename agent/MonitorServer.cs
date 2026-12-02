@@ -97,6 +97,7 @@ static class MonitorServer
             }
         });
         app.MapGet("/v1/keyboard-lighting", () => protection.GetLighting());
+        app.MapGet("/v1/preferences", () => sampler.ReadPreferences() is { } preferences ? Results.Ok(preferences) : Results.NotFound());
         app.MapPost("/v1/keyboard-lighting", (string payload) =>
         {
             if (payload.Length > 4096)

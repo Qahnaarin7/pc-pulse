@@ -4,44 +4,148 @@ using System.Linq;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
 
 namespace PcPulse.Desktop;
 
-internal sealed class OemSettingsView : StackPanel
+// Laptop controls split into four pages: devices (Control Center "Preference" tiles), lighting, cooling, power.
+internal sealed class OemSettingsView
 {
     private readonly DesktopBridge bridge;
-    private readonly TextBlock feedback = new() { TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 8, 0, 6) };
-    private readonly StackPanel system = new();
+    internal readonly StackPanel Devices = new();
+    internal readonly StackPanel Lighting = new();
+    internal readonly StackPanel Cooling = new();
+    internal readonly StackPanel Power = new();
+    private readonly StackPanel tiles = new();
     private readonly StackPanel lighting = new();
-    private readonly StackPanel cards = new();
+    private readonly StackPanel lightingOem = new();
+    private readonly StackPanel cooling = new();
+    private readonly StackPanel power = new();
+    private readonly TextBlock devicesNote = Note(), lightingNote = Note(), coolingNote = Note(), powerNote = Note();
+    private readonly System.Collections.Generic.Dictionary<string, Button> tileButtons = new();
     private bool busy;
 
     internal OemSettingsView(DesktopBridge bridge)
     {
         this.bridge = bridge;
-        Children.Add(Button("Оновити керування обладнанням", LoadAsync));
-        Children.Add(feedback);
-        Children.Add(lighting);
-        Children.Add(system);
-        Children.Add(cards);
+        Devices.Children.Add(tiles);
+        Devices.Children.Add(devicesNote);
+        Lighting.Children.Add(lighting);
+        Lighting.Children.Add(lightingOem);
+        Lighting.Children.Add(lightingNote);
+        Cooling.Children.Add(cooling);
+        Cooling.Children.Add(coolingNote);
+        Power.Children.Add(power);
+        Power.Children.Add(powerNote);
+        BuildTiles();
     }
+
+    private static TextBlock Note() => new() { TextWrapping = TextWrapping.Wrap, Margin = new Thickness(2, 0, 0, 10) };
 
     internal async Task LoadAsync()
     {
         if (busy)
             return;
         busy = true;
-        cards.IsEnabled = false;
         try
         {
             RenderLighting(await bridge.SendAsync<KeyboardLightingStatus>(new DesktopCommand("lighting")));
-            RenderSystem(await bridge.SendAsync<SystemControls>(new DesktopCommand("system")));
             var settings = await bridge.SendAsync<OemControls>(new DesktopCommand("oem"));
             Render(settings);
-            feedback.Text = settings is null ? "Керування Gigabyte недоступне на цьому ПК." : "";
+            var missing = settings is null ? "Керування Gigabyte недоступне на цьому ПК." : "";
+            devicesNote.Text = coolingNote.Text = powerNote.Text = missing;
         }
-        catch (Exception) { feedback.Text = "Не вдалося прочитати налаштування Gigabyte."; }
-        finally { busy = false; cards.IsEnabled = true; }
+        catch (Exception) { devicesNote.Text = coolingNote.Text = powerNote.Text = "Не вдалося прочитати налаштування Gigabyte."; }
+        finally { busy = false; }
+    }
+
+    // Lightweight poll for the tiles (lock keys and Fn hotkeys change outside PC Pulse).
+    internal async Task RefreshDevicesAsync(System.Threading.CancellationToken token)
+    {
+        if (busy)
+            return;
+        try
+        {
+            var state = await bridge.SendAsync<OemPreferences>(new DesktopCommand("preferences"), token);
+            if (state is not null && !busy)
+                ShowTiles(state);
+        }
+        catch (Exception) when (!token.IsCancellationRequested) { }
+    }
+
+    private static readonly (string Key, string Glyph, string Caption, string Help)[][] TileRows =
+    [
+        [("win", "⊞", "Блокування Win", "Вимикає клавішу Windows (зручно в іграх)"),
+         ("swap", "⇄", "Обмін Win і Fn", "Міняє місцями клавіші Win та Fn"),
+         ("fn", "Fn", "Фіксація Fn", "F1–F12 працюють як Fn-комбінації без утримання Fn")],
+        [("camera", "\uE714", "Камера", "Апаратне вмикання вебкамери"),
+         ("touchpad", "\uEFA5", "Тачпад", "Вмикання сенсорної панелі"),
+         ("airplane", "\uE709", "Режим польоту", "Вимикає Wi-Fi та Bluetooth: зв’язок із телефоном перерветься")],
+        [("num", "Num", "Num Lock", "Цифрова клавіатура"),
+         ("scroll", "Scr", "Scroll Lock", "Scroll Lock"),
+         ("caps", "Caps", "Caps Lock", "Великі літери")]
+    ];
+
+    private void BuildTiles()
+    {
+        var titles = new[] { "Клавіші", "Пристрої", "Індикатори клавіатури" };
+        for (var row = 0; row < TileRows.Length; row++)
+        {
+            var card = Card(titles[row], tiles);
+            var grid = new UniformGrid { Columns = 3, Margin = new Thickness(0, 10, 0, 0) };
+            foreach (var (key, glyph, caption, help) in TileRows[row])
+            {
+                var icon = new TextBlock { Text = glyph, FontSize = glyph[0] >= 0xE000 ? 30 : 22,
+                    FontWeight = FontWeights.SemiBold, HorizontalAlignment = HorizontalAlignment.Center,
+                    FontFamily = new System.Windows.Media.FontFamily(glyph[0] >= 0xE000 ? "Segoe Fluent Icons, Segoe MDL2 Assets" : "Segoe UI Variable Display, Segoe UI") };
+                var label = new TextBlock { Text = caption, HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 8, 0, 0), FontSize = 13 };
+                var content = new StackPanel();
+                content.Children.Add(icon);
+                content.Children.Add(label);
+                var tile = new Button { Content = content, Height = 104, Margin = new Thickness(0, 0, 10, 10), ToolTip = help, IsEnabled = false };
+                System.Windows.Automation.AutomationProperties.SetName(tile, caption);
+                var name = key;
+                tile.Click += async (_, _) => await Toggle(name);
+                tileButtons[key] = tile;
+                grid.Children.Add(tile);
+            }
+            card.Children.Add(grid);
+        }
+    }
+
+    private OemPreferences? shown;
+
+    private void ShowTiles(OemPreferences state)
+    {
+        shown = state;
+        Set("win", state.WinLock); Set("swap", state.SwapWinFn); Set("fn", state.FnLock);
+        Set("camera", state.Camera); Set("touchpad", state.Touchpad); Set("airplane", state.Airplane);
+        Set("num", state.NumLock); Set("scroll", state.ScrollLock); Set("caps", state.CapsLock);
+
+        void Set(string key, bool? on)
+        {
+            var tile = tileButtons[key];
+            tile.IsEnabled = on is not null;
+            tile.Tag = on;
+            tile.SetResourceReference(Control.BackgroundProperty, on == true ? "AccentSoft" : "Field");
+            tile.SetResourceReference(Control.BorderBrushProperty, on == true ? "Accent" : "Line");
+            if (tile.Content is StackPanel { Children: [TextBlock icon, TextBlock label] })
+            {
+                icon.SetResourceReference(TextBlock.ForegroundProperty, on == true ? "Accent" : "Muted");
+                label.SetResourceReference(TextBlock.ForegroundProperty, on == true ? "Accent" : "Ink");
+            }
+            System.Windows.Automation.AutomationProperties.SetItemStatus(tile, on switch { true => "увімкнено", false => "вимкнено", _ => "недоступно" });
+        }
+    }
+
+    private async Task Toggle(string key)
+    {
+        if (busy || tileButtons[key].Tag is not bool on)
+            return;
+        if (key == "airplane" && !on && MessageBox.Show("Режим польоту вимкне Wi-Fi і Bluetooth. Телефон втратить зв’язок із ПК, доки режим не вимкнуть на самому ПК. Продовжити?",
+                "PC Pulse", MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes)
+            return;
+        await Save(new OemChange(Switch: key, SwitchOn: !on), devicesNote);
     }
 
     private static readonly (string Mode, string Name)[] EffectNames =
@@ -65,9 +169,32 @@ internal sealed class OemSettingsView : StackPanel
         lighting.Children.Clear();
         if (status is not { Supported: true })
             return;
-        var card = Card("Підсвітка клавіатури · профілі та ефекти", lighting);
-        var state = new TextBlock { Text = OwnerText(status.Owner), TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 6, 0, 0) };
-        card.Children.Add(state);
+        // Quick switch: one click activates a profile.
+        var quick = Card("Ефект підсвітки", lighting);
+        quick.Children.Add(new TextBlock { Text = OwnerText(status.Owner), TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 6, 0, 10), Opacity = 0.85 });
+        var chips = new WrapPanel();
+        foreach (var item in status.Profiles)
+        {
+            var active = item.Name == status.Active;
+            var swatch = new System.Windows.Shapes.Ellipse { Width = 12, Height = 12, Margin = new Thickness(0, 0, 8, 0) };
+            if (KeyboardEffects.TryParse(item.Color, out var rgb))
+                swatch.Fill = item.Mode == "rainbow"
+                    ? new System.Windows.Media.LinearGradientBrush(System.Windows.Media.Colors.Red, System.Windows.Media.Colors.Blue, 0)
+                    : new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(rgb.Red, rgb.Green, rgb.Blue));
+            var chipContent = new StackPanel { Orientation = Orientation.Horizontal };
+            chipContent.Children.Add(swatch);
+            chipContent.Children.Add(new TextBlock { Text = item.Name, VerticalAlignment = VerticalAlignment.Center });
+            var chip = new Button { Content = chipContent, Margin = new Thickness(0, 0, 8, 8), MinWidth = 120 };
+            if (active)
+                chip.SetResourceReference(FrameworkElement.StyleProperty, "StrongButton");
+            System.Windows.Automation.AutomationProperties.SetName(chip, "Профіль " + item.Name + (active ? ", активний" : ""));
+            var chosen = item.Name;
+            chip.Click += async (_, _) => await SendLighting(new KeyboardLightingChange(Activate: chosen), "Профіль «" + chosen + "» увімкнено.");
+            chips.Children.Add(chip);
+        }
+        quick.Children.Add(chips);
+
+        var card = Card("Редактор профілю", lighting);
         var names = status.Profiles.Select(p => p.Name).ToArray();
         var profile = Select(card, names, Math.Max(0, Array.IndexOf(names, status.Active)), "Профіль");
         var name = Field(card, "Назва профілю", "");
@@ -143,7 +270,7 @@ internal sealed class OemSettingsView : StackPanel
         buttons.Children.Add(Button("Обрати другий колір", () => Pick(color2)));
         card.Children.Add(buttons);
 
-        async Task Send(KeyboardLightingChange change, string done)
+        async Task SendLighting(KeyboardLightingChange change, string done)
         {
             lighting.IsEnabled = false;
             try
@@ -165,208 +292,177 @@ internal sealed class OemSettingsView : StackPanel
                 speed.Value);
         }
         var actions = new WrapPanel();
-        actions.Children.Add(Button("Увімкнути профіль", () => Send(new KeyboardLightingChange(Activate: names[profile.SelectedIndex]), "Профіль увімкнено.")));
-        actions.Children.Add(Button("Зберегти й увімкнути", () => Send(new KeyboardLightingChange(Save: Edited()), "Збережено.")));
-        actions.Children.Add(Button("Видалити профіль", () => Send(new KeyboardLightingChange(Delete: names[profile.SelectedIndex]), "Видалено.")));
-        actions.Children.Add(Button("Імпортувати з KbRgb", () => Send(new KeyboardLightingChange(Import: true), "Профіль KbRgb імпортовано.")));
+        actions.Children.Add(Button("Увімкнути профіль", () => SendLighting(new KeyboardLightingChange(Activate: names[profile.SelectedIndex]), "Профіль увімкнено.")));
+        actions.Children.Add(Button("Зберегти й увімкнути", () => SendLighting(new KeyboardLightingChange(Save: Edited()), "Збережено.")));
+        actions.Children.Add(Button("Видалити профіль", () => SendLighting(new KeyboardLightingChange(Delete: names[profile.SelectedIndex]), "Видалено.")));
+        actions.Children.Add(Button("Імпортувати з KbRgb", () => SendLighting(new KeyboardLightingChange(Import: true), "Профіль KbRgb імпортовано.")));
         card.Children.Add(actions);
         card.Children.Add(new TextBlock { TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 8, 0, 0), Opacity = 0.75,
             Text = "Клавіатура однозонна: різні кольори одночасно неможливі. Під час ігор і 3D, якщо увімкнено температурну індикацію, " +
                    "PC Pulse тимчасово показує зелений/жовтий/червоний і потім повертає цей профіль, разом зі змінами, зробленими під час гри. " +
                    "Для «Реакції на клавіші» та «Швидкості друку» PC Pulse враховує лише момент натискання і групу клавіші, без запису тексту." });
-        card.Children.Add(note);
+        quick.Children.Add(note);
         note.Text = lightingDone ?? "";
         lightingDone = null;
     }
 
     private string? lightingDone;
 
-    private void RenderSystem(SystemControls? settings)
-    {
-        system.Children.Clear();
-        if (settings is null || settings is { Brightness: null, Volume: null })
-            return;
-        var content = Card("Екран і звук", system);
-        AddSlider("Яскравість вбудованого екрана", "brightness", settings.Brightness);
-        AddSlider("Гучність Windows", "volume", settings.Volume);
-
-        void AddSlider(string caption, string control, int? value)
-        {
-            if (value is not { } percent)
-                return;
-            var label = new TextBlock { Text = $"{caption} · {percent}%", Margin = new Thickness(0, 10, 0, 4) };
-            var slider = new Slider { Minimum = 0, Maximum = 100, Value = percent, IsSnapToTickEnabled = true, TickFrequency = 1 };
-            System.Windows.Automation.AutomationProperties.SetName(slider, caption);
-            slider.ValueChanged += (_, _) => label.Text = $"{caption} · {(int)slider.Value}%";
-            var note = new TextBlock { TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 4, 0, 0) };
-            content.Children.Add(label);
-            content.Children.Add(slider);
-            var save = Button("Застосувати", async () =>
-            {
-                if (!system.IsEnabled)
-                    return;
-                system.IsEnabled = false;
-                try
-                {
-                    var result = await bridge.SendAsync<SystemResult>(new DesktopCommand("system-save",
-                        System: new SystemChange(control, (int)slider.Value)));
-                    if (result?.Applied == true)
-                    {
-                        var actual = control == "brightness" ? result.Controls.Brightness : result.Controls.Volume;
-                        if (actual is { } read)
-                            slider.Value = read;
-                    }
-                    note.Text = result?.Applied == true ? "Застосовано." : "Windows не підтвердила зміну.";
-                }
-                catch (Exception) { note.Text = "Не вдалося застосувати налаштування."; }
-                finally { system.IsEnabled = true; }
-            });
-            System.Windows.Automation.AutomationProperties.SetName(save, $"Застосувати · {caption}");
-            content.Children.Add(save);
-            content.Children.Add(note);
-        }
-    }
-
     private void Render(OemControls? settings)
     {
-        cards.Children.Clear();
+        cooling.Children.Clear();
+        power.Children.Clear();
+        lightingOem.Children.Clear();
         if (settings is null)
             return;
-        if (settings.FanDuty is not null || settings.Switches is not null)
+        if (settings.Preferences is { } preferences)
+            ShowTiles(preferences);
+
+        // ---- Cooling
+        if (settings.FanDuty is { } fans)
         {
-            var card = Card("Вентилятори та пристрої");
-            if (settings.FanDuty is { } fans)
-                card.Children.Add(new TextBlock { Margin = new Thickness(0, 6, 0, 0),
-                    Text = $"Вентилятор CPU · {(fans.CpuPercent is int c ? c + "%" : "—")}    Вентилятор GPU · {(fans.GpuPercent is int g ? g + "%" : "—")}" });
-            if (settings.Switches is { } switches)
-            {
-                AddSwitch("Вебкамера", "webcam", switches.Webcam);
-                AddSwitch("Тачпад", "touchpad", switches.Touchpad);
-                if (switches.Airplane is bool airplane)
-                    card.Children.Add(new TextBlock { Margin = new Thickness(0, 8, 0, 0),
-                        Text = $"Режим польоту · {(airplane ? "увімкнено" : "вимкнено")} (керується Windows)" });
-            }
-            void AddSwitch(string caption, string name, bool? state)
-            {
-                if (state is not bool on)
-                    return;
-                var box = new CheckBox { Content = caption, IsChecked = on, Margin = new Thickness(0, 8, 0, 0) };
-                box.SetResourceReference(Control.ForegroundProperty, "Ink");
-                box.Click += async (_, _) => await Save(new OemChange(Switch: name, SwitchOn: box.IsChecked == true));
-                card.Children.Add(box);
-            }
-        }
-        if (settings.Power is { } currentPower)
-        {
-            var card = Card("Профіль живлення");
-            var power = Select(card, new[] { "Тихий", "Продуктивність", "Розваги" },
-                Array.IndexOf(new[] { "quiet", "performance", "entertainment" }, currentPower));
-            card.Children.Add(Button("Застосувати профіль", () => Save(new OemChange(Power: power.SelectedIndex switch
-            {
-                0 => "quiet", 1 => "performance", _ => "entertainment"
-            }))));
-        }
-        if (settings.Charge is { } charge)
-        {
-            var card = Card("FlexiCharger");
-            var mode = Select(card, new[] { "До 100%", "Рекомендований 70–80%", "Власні пороги" },
-                charge.Mode switch { "maximum" => 0, "recommended" => 1, _ => 2 });
-            var start = Select(card, charge.StartChoices, Array.IndexOf(charge.StartChoices, charge.Start), "Початок заряджання, %");
-            var stop = Select(card, charge.StopChoices, Array.IndexOf(charge.StopChoices, charge.Stop), "Зупинка заряджання, %");
-            void Update() => start.IsEnabled = stop.IsEnabled = mode.SelectedIndex == 2;
-            mode.SelectionChanged += (_, _) => Update();
-            Update();
-            card.Children.Add(Button("Застосувати заряджання", () => Save(new OemChange(ChargeMode: mode.SelectedIndex switch
-            {
-                0 => "maximum", 1 => "recommended", _ => "custom"
-            }, Start: (int)start.SelectedItem, Stop: (int)stop.SelectedItem))));
-        }
-        if (settings.Keyboard is { } keyboard)
-        {
-            var card = Card("Колір і яскравість Control Center");
-            var color = Field(card, "Колір для звичайної роботи · #RRGGBB", $"#{keyboard.Red:X2}{keyboard.Green:X2}{keyboard.Blue:X2}");
-            color.MaxLength = 7;
-            card.Children.Add(Button("Обрати колір", () =>
-            {
-                using var picker = new System.Windows.Forms.ColorDialog { FullOpen = true };
-                if (TryReadColor(color.Text, out var rgb))
-                    picker.Color = System.Drawing.Color.FromArgb(rgb >> 16, (rgb >> 8) & 255, rgb & 255);
-                if (picker.ShowDialog() == System.Windows.Forms.DialogResult.OK)
-                    color.Text = $"#{picker.Color.R:X2}{picker.Color.G:X2}{picker.Color.B:X2}";
-                return Task.CompletedTask;
-            }));
-            var brightness = Select(card, new[] { 0, 1, 2, 3, 4 }, keyboard.Brightness, "Яскравість. 0 вимикає підсвітку");
-            var enabled = new CheckBox { Content = "Вимикати підсвітку за таймером", IsChecked = keyboard.TimerEnabled, Margin = new Thickness(0, 8, 0, 0) };
-            enabled.SetResourceReference(Control.ForegroundProperty, "Ink");
-            card.Children.Add(enabled);
-            var seconds = Field(card, "Таймер, секунди", keyboard.TimerSeconds.ToString(CultureInfo.InvariantCulture));
-            card.Children.Add(Button("Застосувати підсвітку", () =>
-            {
-                if (!TryReadColor(color.Text, out var rgb) ||
-                    !int.TryParse(seconds.Text, NumberStyles.None, CultureInfo.InvariantCulture, out var timer))
-                    throw new FormatException();
-                return Save(new OemChange(Keyboard: new OemKeyboard(rgb >> 16, (rgb >> 8) & 255, rgb & 255,
-                    brightness.SelectedIndex, enabled.IsChecked == true, timer)));
-            }));
+            var card = Card("Вентилятори", cooling);
+            var row = new UniformGrid { Columns = 2, Margin = new Thickness(0, 10, 0, 0) };
+            row.Children.Add(Gauge("CPU", fans.CpuPercent));
+            row.Children.Add(Gauge("GPU", fans.GpuPercent));
+            card.Children.Add(row);
         }
         if (settings.FanProfiles.Length > 0)
         {
-            var card = Card("Криві вентиляторів");
+            var card = Card("Криві вентиляторів", cooling);
             var selection = Select(card, settings.FanProfiles.Select(profile => profile.Name).ToArray(),
-                Math.Max(0, Array.FindIndex(settings.FanProfiles, profile => profile.Name == settings.Power)));
-            card.Children.Add(new TextBlock { Text = "Крива CPU", Margin = new Thickness(0, 10, 0, 4), FontWeight = FontWeights.SemiBold });
+                Math.Max(0, Array.FindIndex(settings.FanProfiles, profile => profile.Name == settings.Power)), "Профіль");
+            card.Children.Add(new TextBlock { Text = "Крива CPU", Margin = new Thickness(0, 12, 0, 4), FontWeight = FontWeights.SemiBold });
             var cpu = new FanCurveEditor(settings.FanProfiles[selection.SelectedIndex].Cpu);
             card.Children.Add(cpu);
             card.Children.Add(new TextBlock { Text = "Крива GPU", Margin = new Thickness(0, 12, 0, 4), FontWeight = FontWeights.SemiBold });
             var gpu = new FanCurveEditor(settings.FanProfiles[selection.SelectedIndex].Gpu);
             card.Children.Add(gpu);
-            void LoadCurve()
+            selection.SelectionChanged += (_, _) =>
             {
                 var profile = settings.FanProfiles[selection.SelectedIndex];
                 cpu.SetPoints(profile.Cpu);
                 gpu.SetPoints(profile.Gpu);
-            }
-            selection.SelectionChanged += (_, _) => LoadCurve();
+            };
             card.Children.Add(Button("Зберегти криву", () => Save(new OemChange(Fan: new OemFanProfile(
-                settings.FanProfiles[selection.SelectedIndex].Name, cpu.Points, gpu.Points)))));
+                settings.FanProfiles[selection.SelectedIndex].Name, cpu.Points, gpu.Points)), coolingNote), true));
+        }
+
+        // ---- Power
+        if (settings.Power is { } currentPower)
+        {
+            var card = Card("Профіль живлення", power);
+            var modes = new[] { ("quiet", "Тихий", "\uE708"), ("performance", "Продуктивність", "\uE945"), ("entertainment", "Розваги", "\uE7FC") };
+            var row = new UniformGrid { Columns = 3, Margin = new Thickness(0, 10, 0, 0) };
+            foreach (var (key, caption, glyph) in modes)
+            {
+                var on = key == currentPower;
+                var content = new StackPanel();
+                var icon = new TextBlock { Text = glyph, FontSize = 26, HorizontalAlignment = HorizontalAlignment.Center,
+                    FontFamily = new System.Windows.Media.FontFamily("Segoe Fluent Icons, Segoe MDL2 Assets") };
+                icon.SetResourceReference(TextBlock.ForegroundProperty, on ? "Accent" : "Muted");
+                content.Children.Add(icon);
+                content.Children.Add(new TextBlock { Text = caption, HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 6, 0, 0) });
+                var tile = new Button { Content = content, Height = 88, Margin = new Thickness(0, 0, 10, 0) };
+                tile.SetResourceReference(Control.BackgroundProperty, on ? "AccentSoft" : "Field");
+                tile.SetResourceReference(Control.BorderBrushProperty, on ? "Accent" : "Line");
+                System.Windows.Automation.AutomationProperties.SetName(tile, caption);
+                var name = key;
+                tile.Click += async (_, _) => await Save(new OemChange(Power: name), powerNote);
+                row.Children.Add(tile);
+            }
+            card.Children.Add(row);
+        }
+        if (settings.Charge is { } charge)
+        {
+            var card = Card("FlexiCharger", power);
+            var mode = Select(card, new[] { "До 100%", "Рекомендований 70–80%", "Власні пороги" },
+                charge.Mode switch { "maximum" => 0, "recommended" => 1, _ => 2 }, "Режим заряджання");
+            var start = Select(card, charge.StartChoices, Array.IndexOf(charge.StartChoices, charge.Start), "Початок заряджання, %");
+            var stop = Select(card, charge.StopChoices, Array.IndexOf(charge.StopChoices, charge.Stop), "Зупинка заряджання, %");
+            void Update() => start.IsEnabled = stop.IsEnabled = mode.SelectedIndex == 2;
+            mode.SelectionChanged += (_, _) => Update();
+            Update();
+            card.Children.Add(Button("Застосувати", () => Save(new OemChange(ChargeMode: mode.SelectedIndex switch
+            {
+                0 => "maximum", 1 => "recommended", _ => "custom"
+            }, Start: (int)start.SelectedItem, Stop: (int)stop.SelectedItem), powerNote), true));
+        }
+
+        // ---- Lighting: vendor-stored colour, brightness and timer
+        if (settings.Keyboard is { } keyboard)
+        {
+            var card = Card("Яскравість і таймер підсвітки", lightingOem);
+            var brightness = Select(card, new[] { "Вимкнено", "1", "2", "3", "4 · максимум" }, keyboard.Brightness, "Яскравість");
+            var enabled = new CheckBox { Content = "Вимикати підсвітку за таймером", IsChecked = keyboard.TimerEnabled, Margin = new Thickness(0, 10, 0, 0) };
+            enabled.SetResourceReference(Control.ForegroundProperty, "Ink");
+            card.Children.Add(enabled);
+            var seconds = Field(card, "Таймер, секунди", keyboard.TimerSeconds.ToString(CultureInfo.InvariantCulture));
+            var color = Field(card, "Колір Control Center · #RRGGBB (для профілю «Control Center»)", $"#{keyboard.Red:X2}{keyboard.Green:X2}{keyboard.Blue:X2}");
+            color.MaxLength = 7;
+            card.Children.Add(Button("Застосувати", () =>
+            {
+                if (!TryReadColor(color.Text, out var rgb) ||
+                    !int.TryParse(seconds.Text, NumberStyles.None, CultureInfo.InvariantCulture, out var timer))
+                    throw new FormatException();
+                return Save(new OemChange(Keyboard: new OemKeyboard(rgb >> 16, (rgb >> 8) & 255, rgb & 255,
+                    brightness.SelectedIndex, enabled.IsChecked == true, timer)), lightingNote);
+            }, true));
         }
     }
 
-    private async Task Save(OemChange request)
+    private static FrameworkElement Gauge(string name, int? percent)
+    {
+        var panel = new StackPanel { Margin = new Thickness(0, 0, 14, 0) };
+        panel.Children.Add(new TextBlock { Text = $"Вентилятор {name}", Opacity = 0.8 });
+        var value = new TextBlock { Text = percent is int p ? p + "%" : "—", FontSize = 30, FontWeight = FontWeights.SemiBold };
+        value.SetResourceReference(TextBlock.ForegroundProperty, "Accent");
+        panel.Children.Add(value);
+        var bar = new ProgressBar { Height = 5, Maximum = 100, Value = percent ?? 0 };
+        bar.SetResourceReference(Control.ForegroundProperty, "Accent");
+        bar.SetResourceReference(Control.BackgroundProperty, "Field");
+        panel.Children.Add(bar);
+        return panel;
+    }
+
+    private async Task Save(OemChange request, TextBlock note)
     {
         if (busy)
             return;
         busy = true;
-        cards.IsEnabled = false;
+        note.Text = "Застосовую…";
         try
         {
             var result = await bridge.SendAsync<OemResult>(new DesktopCommand("oem-save", Oem: request));
-            if (result is { Applied: true })
-                Render(result.Controls);
-            feedback.Text = result?.Applied == true ? "Збережено." : result?.Error switch
+            if (result?.Controls is { } controls)
+                Render(controls);
+            note.Text = result?.Applied == true ? "Застосовано й підтверджено ноутбуком." : result?.Error switch
             {
                 "invalid" => "Перевірте значення.", "thermal" => "Зміну тимчасово утримує термозахист.",
                 "active-curve" => "Перейдіть в автоматичний режим вентиляторів, щоб змінити цю криву.",
-                _ => "Ноутбук не підтвердив зміну."
+                "unsupported" => "Ця функція недоступна на цьому ноутбуці.",
+                _ => "Ноутбук не підтвердив зміну, попередній стан відновлено."
             };
         }
-        catch (Exception) { feedback.Text = "Не вдалося застосувати налаштування."; }
-        finally { busy = false; cards.IsEnabled = true; }
+        catch (Exception) { note.Text = "Не вдалося застосувати налаштування."; }
+        finally { busy = false; }
     }
 
-    private StackPanel Card(string title, Panel? target = null)
+    private static StackPanel Card(string title, Panel target)
     {
         var content = new StackPanel();
         content.Children.Add(new TextBlock { Text = title, FontSize = 18, FontWeight = FontWeights.SemiBold });
         var border = new Border { Child = content };
-        border.SetResourceReference(StyleProperty, "Card");
-        (target ?? cards).Children.Add(border);
+        border.SetResourceReference(FrameworkElement.StyleProperty, "Card");
+        target.Children.Add(border);
         return content;
     }
 
-    private static Button Button(string label, Func<Task> action)
+    private static Button Button(string label, Func<Task> action, bool strong = false)
     {
-        var button = new Button { Content = label, HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(0, 8, 8, 0) };
+        var button = new Button { Content = label, HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(0, 12, 8, 0) };
+        if (strong)
+            button.SetResourceReference(FrameworkElement.StyleProperty, "StrongButton");
         button.Click += async (_, _) =>
         {
             try { await action(); }

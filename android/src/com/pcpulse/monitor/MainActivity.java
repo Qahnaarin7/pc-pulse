@@ -100,6 +100,7 @@ public final class MainActivity extends Activity {
     private Runnable refreshKeyboard;
     private boolean setup;
     private int settingsSection;
+    private int hardwareSection;
     private boolean processes;
     private boolean sensors;
     private boolean sortByRam;
@@ -151,6 +152,7 @@ public final class MainActivity extends Activity {
         sortByRam = state != null && state.getBoolean("sortByRam");
         setup = pc == null || state != null && state.getBoolean("setup");
         settingsSection = state == null ? 0 : state.getInt("settingsSection");
+        hardwareSection = state == null ? 0 : state.getInt("hardwareSection");
         getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
         if (Build.VERSION.SDK_INT >= 30) {
             getWindow().setDecorFitsSystemWindows(false);
@@ -171,6 +173,7 @@ public final class MainActivity extends Activity {
         state.putBoolean("sortByRam", sortByRam);
         state.putBoolean("setup", setup);
         state.putInt("settingsSection", settingsSection);
+        state.putInt("hardwareSection", hardwareSection);
         super.onSaveInstanceState(state);
     }
 
@@ -296,15 +299,38 @@ public final class MainActivity extends Activity {
         } else {
             LinearLayout menu = row();
             menu.addView(button("З’єднання", settingsSection == 0, () -> showSettingsSection(0)), weighted());
-            menu.addView(button("Обладнання", settingsSection == 1, () -> showSettingsSection(1)), weighted());
+            menu.addView(button("Ноутбук", settingsSection == 1, () -> showSettingsSection(1)), weighted());
             menu.addView(button("Система", settingsSection == 2, () -> showSettingsSection(2)), weighted());
             add(content, menu, 12);
             if (settingsSection == 1) {
-                renderProtectionSettings(content);
-                renderLightingSettings(content);
-                renderKeyboardSettings(content);
-                renderSystemControls(content);
-                renderOemSettings(content);
+                String[] pages = {"Пристрої", "Підсвітка", "Охолодження", "Живлення"};
+                LinearLayout sub = row();
+                for (int i = 0; i < pages.length; i++) {
+                    int page = i;
+                    TextView chip = button(pages[i], hardwareSection == i, () -> {
+                        hardwareSection = page;
+                        showSettingsSection(1);
+                    });
+                    chip.setTextSize(13);
+                    sub.addView(chip, weighted());
+                }
+                add(content, sub, 10);
+                switch (hardwareSection) {
+                    case 1:
+                        renderLightingSettings(content);
+                        renderKeyboardSettings(content);
+                        renderOemSettings(content, "lighting");
+                        break;
+                    case 2:
+                        renderOemSettings(content, "cooling");
+                        renderProtectionSettings(content);
+                        break;
+                    case 3:
+                        renderOemSettings(content, "power");
+                        break;
+                    default:
+                        renderOemSettings(content, "devices");
+                }
                 return;
             }
             if (settingsSection == 2) {
@@ -726,12 +752,26 @@ public final class MainActivity extends Activity {
         for (int i = 0; i < names.length; i++) {
             names[i] = list.optJSONObject(i).optString("name");
         }
-        LinearLayout form = oemCard(forms, "Підсвітка клавіатури");
-        add(form, label(lightingOwner(status.optString("owner")), 14, palette.muted, false), 6);
+        LinearLayout quick = oemCard(forms, "Ефект підсвітки");
+        add(quick, label(lightingOwner(status.optString("owner")), 14, palette.muted, false), 6);
         int activeIndex = Math.max(0, java.util.Arrays.asList(names).indexOf(status.optString("active")));
-        int[] chosen = oemChoice(form, "Профіль", names, activeIndex);
-        add(form, button("Увімкнути вибраний профіль", true, () -> sendLighting(forms, note,
-                () -> new JSONObject().put("activate", names[chosen[0]]))), 8);
+        LinearLayout chips = null;
+        for (int i = 0; i < names.length; i++) {
+            if (i % 2 == 0) {
+                chips = row();
+                add(quick, chips, 8);
+            }
+            String target = names[i];
+            TextView chip = button(target, i == activeIndex, () -> sendLighting(forms, note,
+                    () -> new JSONObject().put("activate", target)));
+            chip.setContentDescription("Профіль " + target + (i == activeIndex ? ", активний" : ""));
+            chips.addView(chip, weighted());
+        }
+        if (names.length % 2 == 1 && chips != null) {
+            chips.addView(new View(this), weighted());
+        }
+        LinearLayout form = oemCard(forms, "Редактор профілю");
+        int[] chosen = oemChoice(form, "Профіль для видалення", names, activeIndex);
 
         JSONObject current = list.optJSONObject(activeIndex);
         add(form, label("Редагування активного профілю", 15, palette.text, true), 16);
@@ -922,105 +962,7 @@ public final class MainActivity extends Activity {
         }
     }
 
-    private void renderSystemControls(LinearLayout content) {
-        PcConnection endpoint = pc;
-        LinearLayout form = card();
-        add(content, form, 14);
-        add(form, label("Екран і звук", 18, palette.text, true), 0);
-        TextView status = label("", 13, palette.muted, false);
-        status.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
-        LinearLayout controls = column();
-        Runnable refresh = () -> {
-            if (endpoint != pc || !controls.isEnabled()) {
-                return;
-            }
-            controls.setEnabled(false);
-            endpoint.updateNetwork(this);
-            network.execute(() -> {
-                try {
-                    JSONObject data = endpoint.systemControls();
-                    handler.post(() -> {
-                        controls.setEnabled(true);
-                        if (endpoint != pc || !form.isAttachedToWindow()) {
-                            return;
-                        }
-                        controls.removeAllViews();
-                        if (!data.isNull("brightness")) {
-                            systemSlider(controls, endpoint, "Яскравість вбудованого екрана", "brightness", data.optInt("brightness"));
-                        }
-                        if (!data.isNull("volume")) {
-                            systemSlider(controls, endpoint, "Гучність Windows", "volume", data.optInt("volume"));
-                        }
-                        status.setText(controls.getChildCount() == 0 ? "Керування екраном і звуком недоступне." : "");
-                    });
-                } catch (Exception error) {
-                    handler.post(() -> {
-                        controls.setEnabled(true);
-                        status.setText(protectionError(error));
-                    });
-                }
-            });
-        };
-        add(form, button("Оновити екран і звук", false, refresh), 8);
-        add(form, status, 6);
-        add(form, controls, 0);
-        form.post(() -> {
-            if (form.isAttachedToWindow()) {
-                refresh.run();
-            }
-        });
-    }
-
-    private void systemSlider(LinearLayout controls, PcConnection endpoint, String caption, String setting, int value) {
-        TextView label = label(caption + " · " + value + "%", 14, palette.text, true);
-        add(controls, label, 12);
-        SeekBar slider = new SeekBar(this);
-        slider.setContentDescription(caption);
-        slider.setMax(100);
-        slider.setProgress(value);
-        slider.setProgressTintList(ColorStateList.valueOf(palette.primary));
-        slider.setThumbTintList(ColorStateList.valueOf(palette.primary));
-        slider.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
-            @Override public void onProgressChanged(SeekBar bar, int progress, boolean fromUser) {
-                label.setText(caption + " · " + progress + "%");
-            }
-            @Override public void onStartTrackingTouch(SeekBar bar) { }
-            @Override public void onStopTrackingTouch(SeekBar bar) { }
-        });
-        add(controls, slider, 5);
-        TextView note = label("", 13, palette.muted, false);
-        note.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
-        add(controls, button("Застосувати · " + (setting.equals("volume") ? "гучність" : "яскравість"), true, () -> {
-            if (endpoint != pc || !controls.isEnabled()) {
-                return;
-            }
-            int requested = slider.getProgress();
-            controls.setEnabled(false);
-            endpoint.updateNetwork(this);
-            network.execute(() -> {
-                try {
-                    JSONObject result = endpoint.saveSystemControl(setting, requested);
-                    handler.post(() -> {
-                        controls.setEnabled(true);
-                        boolean applied = result.optBoolean("applied");
-                        JSONObject current = result.optJSONObject("controls");
-                        if (applied && current != null && !current.isNull(setting)) {
-                            slider.setProgress(current.optInt(setting));
-                        }
-                        note.setText(applied ? "Застосовано." : "Windows не підтвердила зміну.");
-                    });
-                } catch (Exception error) {
-                    handler.post(() -> {
-                        controls.setEnabled(true);
-                        note.setText(protectionError(error));
-                    });
-                }
-            });
-        }), 6);
-        add(controls, note, 4);
-    }
-
-    private void renderOemSettings(LinearLayout content) {
+    private void renderOemSettings(LinearLayout content, String page) {
         PcConnection endpoint = pc;
         LinearLayout section = column();
         add(content, section, 14);
@@ -1044,19 +986,20 @@ public final class MainActivity extends Activity {
                         }
                         boolean applied = change == null || reply.optBoolean("applied");
                         JSONObject state = change == null ? reply : reply.optJSONObject("controls");
-                        if (applied && state != null) {
-                            showOemForms(forms, state, note);
+                        if (state != null) {
+                            showOemForms(forms, state, note, page);
                         }
                         if (applied) {
                             note.setText(forms.getChildCount() == 0 ? "Керування Gigabyte недоступне на цьому ПК."
-                                    : change == null ? "" : "Збережено.");
+                                    : change == null ? "" : "Застосовано й підтверджено ноутбуком.");
                         } else {
                             String reason = reply.optString("error");
                             switch (reason) {
                                 case "invalid": note.setText("Перевірте введені значення."); break;
                                 case "thermal": note.setText("Зміну тимчасово утримує термозахист."); break;
                                 case "active-curve": note.setText("Перейдіть в автоматичний режим, щоб змінити цю криву."); break;
-                                default: note.setText("Ноутбук не підтвердив зміну.");
+                                case "unsupported": note.setText("Ця функція недоступна на цьому ноутбуці."); break;
+                                default: note.setText("Ноутбук не підтвердив зміну, попередній стан відновлено.");
                             }
                         }
                     });
@@ -1069,7 +1012,6 @@ public final class MainActivity extends Activity {
             });
         };
         forms.setTag(request);
-        add(section, button("Оновити налаштування Gigabyte", false, () -> request.send(null)), 0);
         add(section, note, 6);
         add(section, forms, 0);
         section.post(() -> {
@@ -1087,41 +1029,56 @@ public final class MainActivity extends Activity {
         JSONObject read() throws Exception;
     }
 
-    private void showOemForms(LinearLayout forms, JSONObject state, TextView note) {
+    private static final String[][][] PREFERENCE_TILES = {
+            {{"win", "⊞", "Блокування Win", "winLock"}, {"swap", "⇄", "Обмін Win і Fn", "swapWinFn"}, {"fn", "Fn", "Фіксація Fn", "fnLock"}},
+            {{"camera", "◉", "Камера", "camera"}, {"touchpad", "▭", "Тачпад", "touchpad"}, {"airplane", "✈", "Режим польоту", "airplane"}},
+            {{"num", "Num", "Num Lock", "numLock"}, {"scroll", "Scr", "Scroll Lock", "scrollLock"}, {"caps", "Caps", "Caps Lock", "capsLock"}}
+    };
+
+    private void showOemForms(LinearLayout forms, JSONObject state, TextView note, String page) {
         forms.removeAllViews();
-        JSONObject duty = state.optJSONObject("fanDuty");
-        JSONObject switches = state.optJSONObject("switches");
-        if (duty != null || switches != null) {
-            LinearLayout form = oemCard(forms, "Вентилятори та пристрої");
-            if (duty != null) {
-                add(form, label("Вентилятор CPU · " + (duty.isNull("cpuPercent") ? "—" : duty.optInt("cpuPercent") + "%")
-                        + "\nВентилятор GPU · " + (duty.isNull("gpuPercent") ? "—" : duty.optInt("gpuPercent") + "%"),
-                        15, palette.text, false), 6);
+        if (page.equals("devices")) {
+            JSONObject prefs = state.optJSONObject("preferences");
+            if (prefs == null) {
+                return;
             }
-            if (switches != null) {
-                String[][] items = {{"webcam", "Вебкамера"}, {"touchpad", "Тачпад"}};
-                for (String[] item : items) {
-                    if (switches.isNull(item[0])) {
-                        continue;
-                    }
-                    Switch toggle = new Switch(this);
-                    toggle.setText(item[1]);
-                    toggle.setTextColor(palette.text);
-                    toggle.setChecked(switches.optBoolean(item[0]));
-                    styleSwitch(toggle);
-                    toggle.setOnClickListener(view -> {
-                        try {
-                            ((OemRequest) forms.getTag()).send(new JSONObject().put("switch", item[0]).put("switchOn", toggle.isChecked()));
-                        } catch (Exception ignored) {
+            String[] titles = {"Клавіші", "Пристрої", "Індикатори клавіатури"};
+            for (int r = 0; r < PREFERENCE_TILES.length; r++) {
+                LinearLayout form = oemCard(forms, titles[r]);
+                LinearLayout line = row();
+                for (String[] tile : PREFERENCE_TILES[r]) {
+                    boolean known = !prefs.isNull(tile[3]);
+                    boolean on = prefs.optBoolean(tile[3]);
+                    line.addView(preferenceTile(tile[1], tile[2], known, on, () -> {
+                        if (tile[0].equals("airplane") && !on) {
+                            new AlertDialog.Builder(this).setTitle("Режим польоту")
+                                    .setMessage("На ПК вимкнуться Wi-Fi і Bluetooth, і телефон втратить з’єднання, доки режим не вимкнуть на самому ПК.")
+                                    .setPositiveButton("Увімкнути", (d, w) -> sendPreference(forms, tile[0], true))
+                                    .setNegativeButton("Скасувати", null).show();
+                            return;
                         }
-                    });
-                    add(form, toggle, 8);
+                        sendPreference(forms, tile[0], !on);
+                    }), weighted());
                 }
-                if (!switches.isNull("airplane")) {
-                    add(form, label("Режим польоту · " + (switches.optBoolean("airplane") ? "увімкнено" : "вимкнено")
-                            + " (керується Windows)", 14, palette.muted, false), 8);
-                }
+                add(form, line, 10);
             }
+            return;
+        }
+        if (page.equals("cooling")) {
+            JSONObject duty = state.optJSONObject("fanDuty");
+            if (duty != null) {
+                LinearLayout form = oemCard(forms, "Вентилятори");
+                LinearLayout line = row();
+                line.addView(fanGauge("CPU", duty.isNull("cpuPercent") ? -1 : duty.optInt("cpuPercent")), weighted());
+                line.addView(fanGauge("GPU", duty.isNull("gpuPercent") ? -1 : duty.optInt("gpuPercent")), weighted());
+                add(form, line, 10);
+            }
+            showFanCurves(forms, state, note);
+            return;
+        }
+        if (page.equals("lighting")) {
+            showKeyboardBrightness(forms, state, note);
+            return;
         }
         if (!state.isNull("power")) {
             LinearLayout form = oemCard(forms, "Профіль живлення");
@@ -1149,10 +1106,13 @@ public final class MainActivity extends Activity {
                         .put("start", Integer.parseInt(starts[start[0]])).put("stop", Integer.parseInt(stops[stop[0]])));
             }
         }
+    }
+
+    private void showKeyboardBrightness(LinearLayout forms, JSONObject state, TextView note) {
         JSONObject keyboard = state.optJSONObject("keyboard");
         if (keyboard != null) {
-            LinearLayout form = oemCard(forms, "Ручна підсвітка клавіатури");
-            EditText color = oemField(form, "Колір для звичайної роботи · #RRGGBB", String.format(java.util.Locale.ROOT,
+            LinearLayout form = oemCard(forms, "Яскравість і таймер підсвітки");
+            EditText color = oemField(form, "Колір Control Center · #RRGGBB", String.format(java.util.Locale.ROOT,
                     "#%02X%02X%02X", keyboard.optInt("red"), keyboard.optInt("green"), keyboard.optInt("blue")));
             color.setSingleLine(true);
             color.setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(7)});
@@ -1183,6 +1143,9 @@ public final class MainActivity extends Activity {
                         .put("timerSeconds", Integer.parseInt(seconds.getText().toString())));
             });
         }
+    }
+
+    private void showFanCurves(LinearLayout forms, JSONObject state, TextView note) {
         JSONArray profiles = state.optJSONArray("fanProfiles");
         if (profiles != null) {
             for (int index = 0; index < profiles.length(); index++) {
@@ -1208,6 +1171,49 @@ public final class MainActivity extends Activity {
                         .put("name", name).put("cpu", cpu.toJson()).put("gpu", gpu.toJson())));
             }
         }
+    }
+
+
+    private TextView preferenceTile(String glyph, String caption, boolean known, boolean on, Runnable action) {
+        TextView tile = new TextView(this);
+        tile.setText(glyph + "\n" + caption);
+        tile.setGravity(Gravity.CENTER);
+        tile.setTextSize(13);
+        tile.setMinHeight(dp(92));
+        tile.setPadding(dp(4), dp(10), dp(4), dp(10));
+        tile.setTextColor(!known ? palette.muted : on ? palette.accent : palette.text);
+        GradientDrawable shape = new GradientDrawable();
+        shape.setCornerRadius(dp(12));
+        shape.setColor(on ? (palette.accent & 0x00FFFFFF) | 0x33000000 : palette.field);
+        shape.setStroke(dp(on ? 2 : 1), on ? palette.accent : palette.border);
+        tile.setBackground(shape);
+        tile.setAlpha(known ? 1f : 0.45f);
+        tile.setEnabled(known);
+        tile.setContentDescription(caption + ", " + (!known ? "недоступно" : on ? "увімкнено" : "вимкнено"));
+        tile.setOnClickListener(view -> action.run());
+        LinearLayout.LayoutParams margins = new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1);
+        margins.setMargins(dp(4), 0, dp(4), 0);
+        tile.setLayoutParams(margins);
+        return tile;
+    }
+
+    private void sendPreference(LinearLayout forms, String key, boolean on) {
+        try {
+            ((OemRequest) forms.getTag()).send(new JSONObject().put("switch", key).put("switchOn", on));
+        } catch (Exception ignored) {
+        }
+    }
+
+    private LinearLayout fanGauge(String name, int percent) {
+        LinearLayout box = column();
+        add(box, label("Вентилятор " + name, 13, palette.muted, false), 0);
+        add(box, label(percent < 0 ? "—" : percent + "%", 28, palette.accent, true), 2);
+        android.widget.ProgressBar bar = new android.widget.ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
+        bar.setMax(100);
+        bar.setProgress(Math.max(0, percent));
+        bar.setProgressTintList(android.content.res.ColorStateList.valueOf(palette.accent));
+        add(box, bar, 4);
+        return box;
     }
 
     private LinearLayout oemCard(LinearLayout parent, String title) {
