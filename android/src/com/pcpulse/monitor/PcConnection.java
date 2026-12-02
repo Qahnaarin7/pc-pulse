@@ -196,9 +196,27 @@ final class PcConnection {
         return fetch("/v1/keyboard-temperature", "GET");
     }
 
-    JSONObject saveKeyboard(boolean enabled, int[] values) throws Exception {
+    JSONObject oemControls() throws Exception {
+        return fetch("/v1/gigabyte", "GET");
+    }
+
+    JSONObject systemControls() throws Exception {
+        return fetch("/v1/system-controls", "GET");
+    }
+
+    JSONObject saveSystemControl(String control, int value) throws Exception {
+        return fetch("/v1/system-controls?control=" + control + "&value=" + value, "POST");
+    }
+
+    JSONObject saveOem(JSONObject change) throws Exception {
+        String payload = Base64.encodeToString(change.toString().getBytes(StandardCharsets.UTF_8), BASE64);
+        return fetch("/v1/gigabyte?payload=" + payload, "POST");
+    }
+
+    JSONObject saveKeyboard(boolean enabled, int[] values, Boolean threeDOnly) throws Exception {
         return fetch("/v1/keyboard-temperature?enabled=" + enabled + "&cpuWarm=" + values[0]
-                + "&cpuHot=" + values[1] + "&gpuWarm=" + values[2] + "&gpuHot=" + values[3], "POST");
+                + "&cpuHot=" + values[1] + "&gpuWarm=" + values[2] + "&gpuHot=" + values[3]
+                + (threeDOnly == null ? "" : "&threeDOnly=" + threeDOnly), "POST");
     }
 
     JSONObject saveProtection(boolean enabled, int cpuCritical, int gpuCritical) throws Exception {

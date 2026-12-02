@@ -1,9 +1,9 @@
 using System.Diagnostics;
 using System.Text.Json;
 
-sealed record KeyboardThresholds(bool Enabled, int CpuWarm, int CpuHot, int GpuWarm, int GpuHot)
+sealed record KeyboardThresholds(bool Enabled, int CpuWarm, int CpuHot, int GpuWarm, int GpuHot, bool? ThreeDOnly = null)
 {
-    internal static readonly KeyboardThresholds Default = new(false, 85, 95, 80, 90);
+    internal static readonly KeyboardThresholds Default = new(false, 85, 95, 80, 90, false);
     public bool IsValid => CpuWarm >= 35 && CpuWarm < CpuHot && CpuHot <= 100 &&
         GpuWarm >= 35 && GpuWarm < GpuHot && GpuHot <= 95;
 }
@@ -16,9 +16,11 @@ sealed class KeyboardTemperatureIndicator
     private readonly MetricsSampler sampler;
     private readonly string path = Path.Combine(PairingIdentity.StateDirectory, "keyboard-temperature.json");
     private KeyboardThresholds settings;
+    private Gpu3DActivity? activity;
     private int applied = -1;
     private int attempted = -1;
     private long attemptedAt;
+    private long restoreAttemptedAt;
 
     public KeyboardTemperatureIndicator(MetricsSampler sampler)
     {
@@ -26,7 +28,8 @@ sealed class KeyboardTemperatureIndicator
         try
         {
             var previous = JsonSerializer.Deserialize<KeyboardThresholds>(File.ReadAllBytes(path));
-            settings = previous is { IsValid: true } ? previous : KeyboardThresholds.Default;
+            settings = previous is { IsValid: true }
+                ? previous with { ThreeDOnly = previous.ThreeDOnly ?? false } : KeyboardThresholds.Default;
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or JsonException)
         {
@@ -35,11 +38,13 @@ sealed class KeyboardTemperatureIndicator
     }
 
     public bool Enabled => settings.Enabled && sampler.SupportsKeyboard();
+    public bool UsesTemperatureColor => Enabled && (settings.ThreeDOnly != true || activity?.Active == true);
 
     public KeyboardStatus Read()
     {
         var supported = sampler.SupportsKeyboard();
-        var state = !supported ? "unsupported" : !settings.Enabled ? "off" : applied switch
+        var state = !supported ? "unsupported" : !settings.Enabled ? "off" :
+            !UsesTemperatureColor ? (applied >= 0 ? "unavailable" : activity?.Available == false ? "3d-unavailable" : "manual") : applied switch
         {
             0 => "green", 1 => "yellow", 2 => "red", _ => attempted < 0 ? "waiting" : "unavailable"
         };
@@ -50,17 +55,40 @@ sealed class KeyboardTemperatureIndicator
     {
         if (!requested.IsValid || requested.Enabled && !sampler.SupportsKeyboard())
             return null;
+        requested = requested with { ThreeDOnly = requested.ThreeDOnly ?? settings.ThreeDOnly ?? false };
         if (requested == settings)
             return Read();
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
         var temporary = path + ".tmp";
         File.WriteAllBytes(temporary, JsonSerializer.SerializeToUtf8Bytes(requested));
         File.Move(temporary, path, true);
+        if (!requested.Enabled || settings.ThreeDOnly != requested.ThreeDOnly)
+        {
+            activity?.Dispose();
+            activity = null;
+        }
         settings = requested;
         attempted = -1;
-        if (!requested.Enabled)
+        if (!UsesTemperatureColor)
             Restore();
         return Read();
+    }
+
+    public bool UpdateActivity()
+    {
+        if (!Enabled)
+            return false;
+        if (settings.ThreeDOnly != true)
+            return true;
+        activity ??= new Gpu3DActivity();
+        activity.Poll();
+        if (!activity.Active && applied >= 0 &&
+            (restoreAttemptedAt == 0 || Stopwatch.GetElapsedTime(restoreAttemptedAt).TotalSeconds >= 10))
+        {
+            restoreAttemptedAt = Stopwatch.GetTimestamp();
+            Restore();
+        }
+        return activity.Active;
     }
 
     public void Apply(TemperatureResponse sample)
@@ -90,6 +118,16 @@ sealed class KeyboardTemperatureIndicator
     public void Restore()
     {
         if (applied >= 0 && sampler.ChangeKeyboardColor(null))
+        {
             applied = -1;
+            attempted = -1;
+            restoreAttemptedAt = 0;
+        }
+    }
+
+    public void Stop()
+    {
+        try { Restore(); }
+        finally { activity?.Dispose(); }
     }
 }

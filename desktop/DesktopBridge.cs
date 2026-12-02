@@ -13,7 +13,8 @@ internal sealed record DesktopStatus(string Server, string? Phone, ProtectionSta
 internal sealed record DesktopOverview(OverviewResponse Data, DesktopStatus Status);
 internal sealed record DesktopProcesses(ProcessSnapshot Data, DesktopStatus Status);
 internal sealed record DesktopCommand(string Name, bool Enabled = false, ProtectionSettings? Protection = null,
-    string? Address = null, string? Enrollment = null, int Pid = 0, ulong Started = 0, KeyboardThresholds? Keyboard = null);
+    string? Address = null, string? Enrollment = null, int Pid = 0, ulong Started = 0, KeyboardThresholds? Keyboard = null,
+    OemChange? Oem = null, SystemChange? System = null);
 internal sealed record DesktopReply(JsonElement Payload, string? Error = null);
 
 internal sealed class DesktopBridge(int port)

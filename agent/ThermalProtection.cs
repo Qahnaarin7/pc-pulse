@@ -29,6 +29,15 @@ sealed class ThermalProtection : IAsyncDisposable
         lock (gate) return keyboard.Read();
     }
 
+    public OemResult ConfigureOem(OemChange change)
+    {
+        lock (gate)
+        {
+            var thermalBusy = settings.Enabled && (policy.Critical || policy.OwnsMaximum);
+            return sampler.ChangeOemControls(change, keyboard.UsesTemperatureColor, thermalBusy);
+        }
+    }
+
     public KeyboardStatus? ConfigureKeyboard(KeyboardThresholds requested)
     {
         lock (gate)
@@ -118,6 +127,12 @@ sealed class ThermalProtection : IAsyncDisposable
     {
         try
         {
+            lock (gate)
+            {
+                var keyboardActive = keyboard.UpdateActivity();
+                if (!keyboardActive && (!settings.Enabled || !sampler.SupportsCooling()))
+                    return;
+            }
             var reading = sampler.ReadTemperatures();
             lock (gate)
             {
@@ -138,7 +153,7 @@ sealed class ThermalProtection : IAsyncDisposable
                         policy.Applied(request, result is not null);
                     }
                 }
-                if (keyboard.Enabled)
+                if (keyboard.UsesTemperatureColor)
                     keyboard.Apply(reading);
             }
         }
@@ -180,7 +195,7 @@ sealed class ThermalProtection : IAsyncDisposable
     {
         await stopping.CancelAsync();
         await monitor;
-        try { keyboard.Restore(); }
+        try { keyboard.Stop(); }
         catch (Exception) { }
         settingsChanged.Dispose();
         stopping.Dispose();

@@ -27,8 +27,10 @@ internal sealed class CloudRelay : IAsyncDisposable
     private static readonly Regex SavePath = new(
         @"^/v1/thermal-protection\?enabled=(true|false)&cpuCritical=[0-9]{2,3}&gpuCritical=[0-9]{2,3}$");
     private static readonly Regex ProcessActionPath = new(@"^/v1/processes/[0-9]{1,10}/terminate\?started=[0-9]{1,19}$");
+    private static readonly Regex OemPath = new(@"^/v1/gigabyte\?payload=[A-Za-z0-9_-]{1,4096}$");
+    private static readonly Regex SystemPath = new(@"^/v1/system-controls\?control=(brightness|volume)&value=[0-9]{1,3}$");
     private static readonly Regex KeyboardPath = new(
-        @"^/v1/keyboard-temperature\?enabled=(true|false)&cpuWarm=[0-9]{2,3}&cpuHot=[0-9]{2,3}&gpuWarm=[0-9]{2,3}&gpuHot=[0-9]{2,3}$");
+        @"^/v1/keyboard-temperature\?enabled=(true|false)&cpuWarm=[0-9]{2,3}&cpuHot=[0-9]{2,3}&gpuWarm=[0-9]{2,3}&gpuHot=[0-9]{2,3}(&threeDOnly=(true|false))?$");
 
     private readonly string file = Path.Combine(PairingIdentity.StateDirectory, "cloud-relay.json");
     private readonly object gate = new();
@@ -290,10 +292,11 @@ internal sealed class CloudRelay : IAsyncDisposable
     {
         if (request.Method == "GET")
             return request.Path is "/v1/overview?sensors=true" or "/v1/overview?sensors=false"
-                or "/v1/processes" or "/v1/temperatures" or "/v1/thermal-protection" or "/v1/keyboard-temperature";
+                or "/v1/processes" or "/v1/temperatures" or "/v1/thermal-protection" or "/v1/keyboard-temperature"
+                or "/v1/gigabyte" or "/v1/system-controls";
         return request.Method == "POST" && (request.Path is "/v1/cooling/automatic" or "/v1/cooling/maximum" ||
             request.Path is not null && (SavePath.IsMatch(request.Path) || ProcessActionPath.IsMatch(request.Path) ||
-                KeyboardPath.IsMatch(request.Path)));
+                KeyboardPath.IsMatch(request.Path) || OemPath.IsMatch(request.Path) || SystemPath.IsMatch(request.Path)));
     }
 
     private byte[] Decrypt(Envelope envelope)

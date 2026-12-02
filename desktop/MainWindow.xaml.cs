@@ -18,6 +18,7 @@ public partial class MainWindow : Window
     private const string SettingsKey = @"Software\PcPulse";
     private const string AppName = "PC Pulse";
     private readonly DesktopBridge bridge;
+    private readonly OemSettingsView oem;
     private readonly DispatcherTimer refresh;
     private CancellationTokenSource? request;
     private DesktopStatus? status;
@@ -37,6 +38,8 @@ public partial class MainWindow : Window
         refresh = new DispatcherTimer { Interval = TimeSpan.FromSeconds(2) };
         refresh.Tick += (_, _) => Refresh();
         InitializeComponent();
+        oem = new OemSettingsView(bridge);
+        OemSettingsHost.Content = oem;
         SourceInitialized += (_, _) => ApplyTitleBar();
         ComputerTitle.Text = Environment.MachineName;
         using var run = Registry.CurrentUser.OpenSubKey(RunKey);
@@ -104,6 +107,8 @@ public partial class MainWindow : Window
         HardwareSettings.Visibility = settingsCategory == 1 ? Visibility.Visible : Visibility.Collapsed;
         AppearanceSettings.Visibility = settingsCategory == 2 ? Visibility.Visible : Visibility.Collapsed;
         SettingsScroll.ScrollToTop();
+        if (settingsCategory == 1)
+            _ = oem.LoadAsync();
         UpdateButtons();
     }
 
@@ -482,13 +487,14 @@ public partial class MainWindow : Window
         if (lastKeyboard != settings)
         {
             KeyboardEnabled.IsChecked = settings.Enabled;
+            Keyboard3DOnly.IsChecked = settings.ThreeDOnly == true;
             CpuWarm.Text = settings.CpuWarm.ToString();
             CpuHot.Text = settings.CpuHot.ToString();
             GpuWarm.Text = settings.GpuWarm.ToString();
             GpuHot.Text = settings.GpuHot.ToString();
             lastKeyboard = settings;
         }
-        KeyboardEnabled.IsEnabled = CpuWarm.IsEnabled = CpuHot.IsEnabled = GpuWarm.IsEnabled = GpuHot.IsEnabled =
+        KeyboardEnabled.IsEnabled = Keyboard3DOnly.IsEnabled = CpuWarm.IsEnabled = CpuHot.IsEnabled = GpuWarm.IsEnabled = GpuHot.IsEnabled =
             SaveKeyboard.IsEnabled = value.Supported;
         KeyboardState.Text = value.State switch
         {
@@ -497,6 +503,8 @@ public partial class MainWindow : Window
             "red" => "Червоний · досягнуто червоного порога",
             "unsupported" => "На цьому ПК керування підсвіткою недоступне.",
             "off" => "Вимкнено. Клавіатура використовує збережений колір.",
+            "manual" => "Збережений колір · очікування 3D-навантаження.",
+            "3d-unavailable" => "Збережений колір · лічильник 3D недоступний.",
             "unavailable" => "Драйвер поки не підтвердив зміну кольору.",
             _ => "Очікування температури…"
         };
@@ -510,7 +518,8 @@ public partial class MainWindow : Window
             KeyboardFeedback.Text = "Введіть цілі числа в усіх чотирьох полях.";
             return;
         }
-        var settings = new KeyboardThresholds(KeyboardEnabled.IsChecked == true, cpuWarm, cpuHot, gpuWarm, gpuHot);
+        var settings = new KeyboardThresholds(KeyboardEnabled.IsChecked == true, cpuWarm, cpuHot, gpuWarm, gpuHot,
+            Keyboard3DOnly.IsChecked == true);
         if (!settings.IsValid)
         {
             KeyboardFeedback.Text = "Жовтий поріг має бути нижчим. Межі CPU 35–100 °C і GPU 35–95 °C.";

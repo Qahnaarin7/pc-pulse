@@ -1,7 +1,7 @@
 using System.Runtime.InteropServices;
 using Microsoft.Win32;
 
-sealed class GigabyteCooling : IDisposable
+sealed partial class GigabyteCooling : IDisposable
 {
     private const int ReadTelemetryCommand = 12;
     private const int ReadCapabilitiesCommand = 13;
@@ -148,7 +148,12 @@ sealed class GigabyteCooling : IDisposable
     private T Resolve<T>(string name) where T : Delegate =>
         Marshal.GetDelegateForFunctionPointer<T>(NativeLibrary.GetExport(library, name));
 
-    public void Dispose() => NativeLibrary.Free(library);
+    public void Dispose()
+    {
+        if (extendedLibrary != 0)
+            NativeLibrary.Free(extendedLibrary);
+        NativeLibrary.Free(library);
+    }
 
     [UnmanagedFunctionPointer(CallingConvention.Winapi)]
     private delegate int ReadBuffer(int command, [Out] byte[] data);

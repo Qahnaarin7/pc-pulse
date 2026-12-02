@@ -164,6 +164,10 @@ public partial class App : Application
             case "fans": return protection!.SetManualMode(command.Enabled);
             case "thermal": return command.Protection is { } settings ? protection!.Configure(settings) : null;
             case "keyboard": return command.Keyboard is { } thresholds ? protection!.ConfigureKeyboard(thresholds) : null;
+            case "oem": return sampler!.ReadOemControls();
+            case "oem-save": return command.Oem is { } oem ? protection!.ConfigureOem(oem) : null;
+            case "system": return WindowsControls.Read();
+            case "system-save": return command.System is { } system ? WindowsControls.Apply(system) : null;
             case "relay":
                 if (relay is null)
                     throw new ArgumentException("Агент ще не готовий до підключення.");

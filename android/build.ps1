@@ -2,7 +2,9 @@ param(
     [Parameter(Mandatory)] [string] $JavaHome,
     [Parameter(Mandatory)] [string] $AndroidJar,
     [Parameter(Mandatory)] [string] $BuildTools,
-    [string] $Output = (Join-Path $PSScriptRoot 'build\PC-Pulse-Android.apk')
+    [string] $Output = (Join-Path $PSScriptRoot 'build\PC-Pulse-Android.apk'),
+    [string] $SigningKey,
+    [string] $SigningAlias = 'pcpulse-release'
 )
 
 $ErrorActionPreference = 'Stop'
@@ -18,7 +20,14 @@ $aligned = Join-Path $build 'aligned.apk'
 $classes = Join-Path $build 'classes'
 $generated = Join-Path $build 'generated'
 $dex = Join-Path $build 'dex'
-$keystore = Join-Path $build 'development.p12'
+$keystore = if ($SigningKey) { (Resolve-Path -LiteralPath $SigningKey).Path } else { Join-Path $build 'development.p12' }
+$keyPassword = 'pass:android'
+if ($SigningKey) {
+    if (!$env:PCPULSE_APK_SIGNING_PASSWORD) { throw 'Set PCPULSE_APK_SIGNING_PASSWORD to sign with the release key.' }
+    $keyPassword = 'env:PCPULSE_APK_SIGNING_PASSWORD'
+} else {
+    $SigningAlias = 'pcpulse-development'
+}
 $java = Join-Path $JavaHome 'bin\java.exe'
 $javac = Join-Path $JavaHome 'bin\javac.exe'
 $keytool = Join-Path $JavaHome 'bin\keytool.exe'
@@ -70,8 +79,8 @@ if (!(Test-Path -LiteralPath $keystore)) {
         'RSA', '-keysize', '2048', '-validity', '10000', '-dname', 'CN=PC Pulse Development')
 }
 $signer = Join-Path $BuildTools 'lib\apksigner.jar'
-Invoke-BuildTool $java @('-jar', $signer, 'sign', '--ks', $keystore, '--ks-key-alias', 'pcpulse-development',
-    '--ks-pass', 'pass:android', '--key-pass', 'pass:android', '--v4-signing-enabled', 'false',
+Invoke-BuildTool $java @('-jar', $signer, 'sign', '--ks', $keystore, '--ks-key-alias', $SigningAlias,
+    '--ks-pass', $keyPassword, '--key-pass', $keyPassword, '--v4-signing-enabled', 'false',
     '--out', $Output, $aligned)
 Invoke-BuildTool $java @('-jar', $signer, 'verify', '--verbose', $Output)
 Write-Output $Output

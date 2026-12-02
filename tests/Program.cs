@@ -40,6 +40,32 @@ retry.Applied(FanRequest.Maximum, false);
 Check(retry, Reading(97, 70), 2, FanRequest.Maximum, "Retry unconfirmed Full Speed");
 Console.WriteLine("Thermal policy checks passed.");
 
+var graphics = new Gpu3DActivityPolicy();
+graphics.Update(null);
+graphics.Update(9);
+graphics.Update(1);
+graphics.Update(7);
+ExpectActivity(false, "A single burst cannot switch the keyboard to thermal colors");
+graphics.Update(8);
+ExpectActivity(true, "Sustained graphics activity switches the keyboard to thermal colors");
+foreach (var value in new double?[] { 0, null, 2 })
+    graphics.Update(value);
+ExpectActivity(true, "Brief gaps keep the current temperature color");
+graphics.Update(3);
+for (var sample = 0; sample < 4; sample++)
+    graphics.Update(0);
+ExpectActivity(false, "Four quiet samples restore manual lighting");
+if (!Gpu3DActivity.TryGetProcess("pid_824_luid_0x00000000_0x0000FCFD_phys_0_eng_0_engtype_3D#1", out var graphicsPid) ||
+    graphicsPid != 824 || Gpu3DActivity.TryGetProcess("pid_824_luid_x_phys_0_eng_1_engtype_VideoDecode", out _))
+    throw new InvalidOperationException("Only the per-process 3D engine should count");
+Console.WriteLine("Keyboard 3D policy checks passed.");
+
+void ExpectActivity(bool expected, string description)
+{
+    if (graphics.Active != expected)
+        throw new InvalidOperationException(description);
+}
+
 void Check(CoolingPolicy policy, TemperatureResponse reading, int seconds, FanRequest expected, string description)
 {
     var actual = policy.Evaluate(settings, reading, seconds * Stopwatch.Frequency);

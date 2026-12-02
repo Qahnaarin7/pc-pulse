@@ -81,6 +81,21 @@ sealed class MetricsSampler(bool sensorsEnabled) : IDisposable
         catch (Exception) { return false; }
     }
 
+    public OemControls? ReadOemControls()
+    {
+        lock (sensorLock) return gigabyte.Value?.ReadControls();
+    }
+
+    public OemResult ChangeOemControls(OemChange request, bool keyboardTemperature, bool thermalBusy)
+    {
+        lock (sensorLock)
+        {
+            var result = gigabyte.Value?.ApplyControls(request, keyboardTemperature, thermalBusy) ?? new OemResult(false, "unsupported", null);
+            sensorSnapshot = null;
+            return result;
+        }
+    }
+
     public bool ChangeKeyboardColor(KeyboardColor? color)
     {
         lock (sensorLock)

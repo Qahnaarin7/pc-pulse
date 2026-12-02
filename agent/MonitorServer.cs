@@ -4,6 +4,8 @@ using System.Net.Sockets;
 using System.Security.Cryptography;
 using System.Text;
 using Microsoft.AspNetCore.Server.Kestrel.Core;
+using Microsoft.AspNetCore.WebUtilities;
+using System.Text.Json;
 
 static class MonitorServer
 {
@@ -75,9 +77,28 @@ static class MonitorServer
         });
         app.MapGet("/v1/thermal-protection", () => protection.GetStatus());
         app.MapGet("/v1/keyboard-temperature", () => protection.GetKeyboardStatus());
-        app.MapPost("/v1/keyboard-temperature", (bool enabled, int cpuWarm, int cpuHot, int gpuWarm, int gpuHot) =>
+        app.MapGet("/v1/system-controls", () => WindowsControls.Read());
+        app.MapPost("/v1/system-controls", (string control, int value) =>
+            value is >= 0 and <= 100 && control is "brightness" or "volume"
+                ? Results.Ok(WindowsControls.Apply(new SystemChange(control, value))) : Results.BadRequest());
+        app.MapGet("/v1/gigabyte", () => Results.Ok(sampler.ReadOemControls() ?? new OemControls(null, null, null, [])));
+        app.MapPost("/v1/gigabyte", (string payload) =>
         {
-            var requested = new KeyboardThresholds(enabled, cpuWarm, cpuHot, gpuWarm, gpuHot);
+            if (payload.Length > 4096)
+                return Results.BadRequest();
+            try
+            {
+                var change = JsonSerializer.Deserialize<OemChange>(WebEncoders.Base64UrlDecode(payload), JsonSerializerOptions.Web);
+                return change is null ? Results.BadRequest() : Results.Ok(protection.ConfigureOem(change));
+            }
+            catch (Exception error) when (error is FormatException or JsonException)
+            {
+                return Results.BadRequest();
+            }
+        });
+        app.MapPost("/v1/keyboard-temperature", (bool enabled, int cpuWarm, int cpuHot, int gpuWarm, int gpuHot, bool? threeDOnly) =>
+        {
+            var requested = new KeyboardThresholds(enabled, cpuWarm, cpuHot, gpuWarm, gpuHot, threeDOnly);
             if (!requested.IsValid)
                 return Results.BadRequest();
             var changed = protection.ConfigureKeyboard(requested);

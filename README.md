@@ -68,7 +68,13 @@ Fan control currently supports the GIGABYTE G6X 9KG with the Control Center driv
 
 ### Keyboard temperature colors
 
-On the GIGABYTE G6X 9KG, open **Settings → Hardware** on Windows or Android to enable keyboard temperature colors. Set the yellow and red thresholds for each of the CPU and GPU. The higher severity sets the keyboard color. Cooling by 3 °C below a threshold allows the lighter color to return. The Windows agent shares temperature samples with fan protection and writes to the keyboard only on color transitions. Turning off the feature restores the saved Control Center color.
+On the GIGABYTE G6X 9KG, choose the everyday keyboard color, brightness, and idle timeout under **Settings → Hardware → Manual keyboard lighting** on either device. The same page has keyboard temperature colors with separate yellow and red CPU and GPU thresholds. The highest severity sets the color. Cooling by 3 °C below a threshold allows the lighter color to return.
+
+Enable **Only in games and 3D apps** to use the saved RGB color during normal desktop use. While that mode is enabled, the Windows agent checks the per-process Windows 3D graphics counters at two-second intervals, excludes the desktop compositor and Windows shell, and switches on sustained 3D activity. It restores the saved manual color after four quiet samples. A browser rendering a demanding 3D scene can also activate the mode. Enable temperature colors without the 3D option to display them continuously. Fan protection and phone alerts follow their own settings. [Windows GPU engine counters](https://devblogs.microsoft.com/directx/gpus-in-the-task-manager/)
+
+### Hardware controls
+
+The Windows and Android hardware pages control Windows volume and compatible built-in screen brightness. The G6X 9KG also supports Quiet, Performance, and Entertainment power profiles, FlexiCharger, and editing the CPU and GPU points in saved vendor fan profiles. Selecting Custom fan mode, IQST, Noiseless, the GPU MUX, and Flexikey still requires Control Center. Gigabyte features use the installed vendor driver, and FlexiCharger uses a component from the installed Control Center package.
 
 ## Hardware compatibility
 
@@ -80,7 +86,7 @@ Windows builds use the .NET 10 SDK, Python 3.10 or later, and WiX Toolset 3.14.1
 
 ```powershell
 dotnet publish .\desktop\PcPulse.Desktop.csproj -c Release -r win-x64 --self-contained true -o .\dist\win-x64
-python .\installer\build.py --wix C:\path\to\wix --payload .\dist\win-x64 --version 0.6.0 --out .\dist\PC-Pulse-Windows-x64.msi
+python .\installer\build.py --wix C:\path\to\wix --payload .\dist\win-x64 --version 0.7.0 --out .\dist\PC-Pulse-Windows-x64.msi
 ```
 
 For Arm64, use `-r win-arm64` with .NET and `--architecture arm64` with the installer script. Use `--port` to run a Windows test instance on a different TCP port. Pairing credentials and thermal settings are kept in the local Windows user profile.
@@ -93,6 +99,6 @@ Android builds use JDK 17 or 21, Android SDK Platform 35, and Android SDK Build 
     -BuildTools 'C:\path\to\sdk\build-tools\35.0.0'
 ```
 
-The Android build script uses a local key at `android\build\development.p12`. Keep your key to sign updates to a build you distribute.
+The Android build script creates a local development key at `android\build\development.p12` by default. For distribution, pass `-SigningKey` with a persistent keystore, `-SigningAlias` if needed, and its password in the `PCPULSE_APK_SIGNING_PASSWORD` environment variable. Keep a private backup of the release key so Android can verify future updates.
 
 Run the thermal policy checks with `dotnet run --project .\tests\PcPulse.ThermalChecks.csproj`. These checks use synthetic readings and issue no hardware commands.

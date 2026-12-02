@@ -283,6 +283,10 @@
                         <TextBlock Text="Температура кольором клавіатури" FontSize="19" FontWeight="SemiBold" />
                         <CheckBox x:Name="KeyboardEnabled" Content="Показувати нагрів підсвіткою"
                             Margin="0,12,0,10" Foreground="{DynamicResource Ink}" />
+                        <CheckBox x:Name="Keyboard3DOnly" Content="Лише в іграх та 3D-програмах"
+                            Margin="0,0,0,6" Foreground="{DynamicResource Ink}" />
+                        <TextBlock Text="Поза 3D використовується колір із розділу «Ручна підсвітка клавіатури»."
+                            Style="{StaticResource Muted}" Margin="0,0,0,12" />
                         <UniformGrid Columns="2" Margin="0,1,0,8">
                             <StackPanel Margin="0,0,10,8">
                                 <TextBlock Text="CPU · жовтий, °C" Style="{StaticResource Muted}" />
@@ -315,6 +319,7 @@
                         <TextBlock x:Name="KeyboardFeedback" Style="{StaticResource Muted}" Margin="0,6,0,0" />
                     </StackPanel>
                 </Border>
+                <ContentControl x:Name="OemSettingsHost" />
                </StackPanel>
               </StackPanel>
             </ScrollViewer>
