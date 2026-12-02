@@ -82,7 +82,7 @@ Enable **Only in games and 3D apps** to keep your lighting profile during normal
 
 ### Hardware controls
 
-The Windows and Android hardware pages control Windows volume and compatible built-in screen brightness. The G6X 9KG also supports Quiet, Performance, and Entertainment power profiles, FlexiCharger, fan duty readout, webcam and touchpad switches, flight-mode status, and editing the CPU and GPU curves of saved vendor fan profiles with a draggable editor. Selecting Custom fan mode, IQST, Noiseless, Win/Fn lock, the GPU MUX, and Flexikey still requires Control Center. See [Control Center parity](docs/control-center-parity.md) for the full status and the vendor components each function depends on.
+On the G6X 9KG, the Windows **Laptop** tab and the Android **Settings → Laptop** section have four pages. **Devices** shows Control Center style tiles for Win key lock, Win/Fn swap, Fn lock, camera, touch pad, flight mode, and Num/Scroll/Caps Lock; each change mirrors what Control Center writes and is confirmed by reading the state back. **Lighting** holds the effect buttons, the profile editor, keyboard brightness and timer, and temperature colors. **Cooling** shows fan duty and the draggable CPU and GPU curve editors next to thermal protection. **Power** switches Quiet, Performance, and Entertainment profiles and FlexiCharger. Turning on flight mode disconnects the phone until it is turned off on the PC. Selecting Custom fan mode, IQST, Noiseless, the GPU MUX, and Flexikey still requires Control Center. See [Control Center parity](docs/control-center-parity.md) for the full status and the vendor components each function depends on.
 
 ## Hardware compatibility
 

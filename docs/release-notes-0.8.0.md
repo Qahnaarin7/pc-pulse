@@ -1,5 +1,11 @@
 # PC Pulse 0.8.0
 
+## New Laptop page
+- Windows has a new **Laptop** tab with four pages: Devices, Lighting, Cooling, and Power & charging. Android groups the same controls under **Settings → Laptop**.
+- Control Center style tiles show and switch Win key lock, Win/Fn swap, Fn lock, camera, touch pad, flight mode, and Num/Scroll/Caps Lock. Each switch mirrors what Control Center itself writes and is confirmed by reading the state back.
+- Fan duty gauges, power-profile tiles and one-click lighting effect buttons.
+- Screen brightness and volume controls were removed.
+
 ## Keyboard lighting profiles
 - Named lighting profiles on Windows and Android: Control Center colour, static, breathing, rainbow, pulse, two-colour blend, candle, police, reactive keys and typing heat. Profiles live on the PC, so both apps show the same state.
 - Live effect preview and colour swatches on Windows.
@@ -12,7 +18,6 @@
 
 ## Fans and devices (GIGABYTE G6X 9KG)
 - Fan duty percentage next to the CPU and GPU fan speeds.
-- Webcam and touchpad switches, applied only when the state reads back cleanly and restored if the laptop does not confirm. Flight-mode status is shown read-only.
 - Draggable CPU and GPU fan curve editors on Windows and Android that enforce the safe curve rules.
 - New [Control Center parity](https://github.com/Qahnaarin7/pc-pulse/blob/main/docs/control-center-parity.md) page listing every vendor function, its status and its dependencies.
 
@@ -27,5 +32,5 @@ Automated checks, MSI and APK builds, APK signature continuity, lighting API and
 
 ## Known limitations
 - The keyboard has one RGB zone; per-key or multi-zone colours are not possible.
-- Custom fan mode selection, IQST, Noiseless, Win/Fn lock, GPU switch and Flexikey still require Control Center.
+- Custom fan mode selection, IQST, Noiseless, GPU switch and Flexikey still require Control Center.
 - Removing Control Center is not supported: power profiles and FlexiCharger rely on its package.
