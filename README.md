@@ -86,7 +86,7 @@ Windows builds use the .NET 10 SDK, Python 3.10 or later, and WiX Toolset 3.14.1
 
 ```powershell
 dotnet publish .\desktop\PcPulse.Desktop.csproj -c Release -r win-x64 --self-contained true -o .\dist\win-x64
-python .\installer\build.py --wix C:\path\to\wix --payload .\dist\win-x64 --version 0.7.0 --out .\dist\PC-Pulse-Windows-x64.msi
+python .\installer\build.py --wix C:\path\to\wix --payload .\dist\win-x64 --version 0.8.0 --out .\dist\PC-Pulse-Windows-x64.msi
 ```
 
 For Arm64, use `-r win-arm64` with .NET and `--architecture arm64` with the installer script. Use `--port` to run a Windows test instance on a different TCP port. Pairing credentials and thermal settings are kept in the local Windows user profile.
