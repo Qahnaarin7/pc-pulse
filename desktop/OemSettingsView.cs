@@ -170,6 +170,7 @@ internal sealed class OemSettingsView
         if (status is not { Supported: true })
             return;
         // Quick switch: one click activates a profile.
+        var note = new TextBlock { TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 6, 0, 0) };
         var quick = Card("Ефект підсвітки", lighting);
         quick.Children.Add(new TextBlock { Text = OwnerText(status.Owner), TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 6, 0, 10), Opacity = 0.85 });
         var chips = new WrapPanel();
@@ -209,7 +210,6 @@ internal sealed class OemSettingsView
         speed.ValueChanged += (_, _) => speedLabel.Text = $"Швидкість ефекту · ×{speed.Value.ToString("0.##", CultureInfo.InvariantCulture)}";
         card.Children.Add(speedLabel);
         card.Children.Add(speed);
-        var note = new TextBlock { TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 6, 0, 0) };
 
         // Live preview: runs the same frame function the agent uses for the keyboard.
         var previewBrush = new System.Windows.Media.SolidColorBrush();
