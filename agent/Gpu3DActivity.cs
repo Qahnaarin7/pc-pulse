@@ -83,14 +83,17 @@ sealed class Gpu3DActivity : IDisposable
                 continue;
             loads[pid] = Math.Max(loads.GetValueOrDefault(pid), item.Value);
         }
-        if (loads.Count > 0 && foreground > 4)
+        if (loads.Count > 0 && (foreground > 4 || tracked != 0))
         {
-            // Chromium/Electron apps and some engines render in a child GPU process: attribute it to its parent window.
+            // Chromium/Electron apps and some engines render in a child GPU process: attribute it to the parent
+            // window's process, both for the foreground app and for a tracked game behind Alt+Tab.
             var parents = ParentMap();
             foreach (var pid in loads.Keys.ToArray())
             {
-                if (pid != foreground && parents.TryGetValue(pid, out var parent) && parent == foreground)
-                    loads[foreground] = Math.Max(loads.GetValueOrDefault(foreground), loads[pid]);
+                if (!parents.TryGetValue(pid, out var parent) || parent == pid)
+                    continue;
+                if (parent == foreground || parent == tracked)
+                    loads[parent] = Math.Max(loads.GetValueOrDefault(parent), loads[pid]);
             }
         }
         return SelectLoad(loads, foreground, ref tracked, IsWindowsProcess);
