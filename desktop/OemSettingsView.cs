@@ -266,18 +266,21 @@ internal sealed class OemSettingsView : StackPanel
             var card = Card("Криві вентиляторів");
             var selection = Select(card, settings.FanProfiles.Select(profile => profile.Name).ToArray(),
                 Math.Max(0, Array.FindIndex(settings.FanProfiles, profile => profile.Name == settings.Power)));
-            var cpu = Field(card, "CPU. Пари температура:оберти (%) через пробіл", "");
-            var gpu = Field(card, "GPU. Пари температура:оберти (%) через пробіл", "");
+            card.Children.Add(new TextBlock { Text = "Крива CPU", Margin = new Thickness(0, 10, 0, 4), FontWeight = FontWeights.SemiBold });
+            var cpu = new FanCurveEditor(settings.FanProfiles[selection.SelectedIndex].Cpu);
+            card.Children.Add(cpu);
+            card.Children.Add(new TextBlock { Text = "Крива GPU", Margin = new Thickness(0, 12, 0, 4), FontWeight = FontWeights.SemiBold });
+            var gpu = new FanCurveEditor(settings.FanProfiles[selection.SelectedIndex].Gpu);
+            card.Children.Add(gpu);
             void LoadCurve()
             {
                 var profile = settings.FanProfiles[selection.SelectedIndex];
-                cpu.Text = Format(profile.Cpu);
-                gpu.Text = Format(profile.Gpu);
+                cpu.SetPoints(profile.Cpu);
+                gpu.SetPoints(profile.Gpu);
             }
             selection.SelectionChanged += (_, _) => LoadCurve();
-            LoadCurve();
             card.Children.Add(Button("Зберегти криву", () => Save(new OemChange(Fan: new OemFanProfile(
-                settings.FanProfiles[selection.SelectedIndex].Name, Parse(cpu.Text), Parse(gpu.Text))))));
+                settings.FanProfiles[selection.SelectedIndex].Name, cpu.Points, gpu.Points)))));
         }
     }
 
@@ -344,7 +347,6 @@ internal sealed class OemSettingsView : StackPanel
         return select;
     }
 
-    private static string Format(OemFanPoint[] curve) => string.Join(' ', curve.Select(point => $"{point.Temperature}:{point.Duty}"));
 
     private static bool TryReadColor(string input, out int rgb)
     {
@@ -352,12 +354,4 @@ internal sealed class OemSettingsView : StackPanel
         rgb = 0;
         return hex.Length == 6 && int.TryParse(hex, NumberStyles.HexNumber, CultureInfo.InvariantCulture, out rgb);
     }
-
-    private static OemFanPoint[] Parse(string value) => value.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries).Select(pair =>
-    {
-        var fields = pair.Split(':');
-        if (fields.Length != 2 || !int.TryParse(fields[0], out var temperature) || !int.TryParse(fields[1], out var duty))
-            throw new FormatException();
-        return new OemFanPoint(temperature, duty);
-    }).ToArray();
 }

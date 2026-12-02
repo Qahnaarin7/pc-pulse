@@ -1164,10 +1164,14 @@ public final class MainActivity extends Activity {
                     case "performance": caption = "Продуктивність"; break;
                 }
                 LinearLayout form = oemCard(forms, "Криві вентиляторів · " + caption);
-                EditText cpu = oemField(form, "CPU · температура:оберти (%)", formatOemCurve(profile.optJSONArray("cpu")));
-                EditText gpu = oemField(form, "GPU · температура:оберти (%)", formatOemCurve(profile.optJSONArray("gpu")));
+                add(form, label("Крива CPU", 14, palette.text, true), 10);
+                FanCurveView cpu = new FanCurveView(this, profile.optJSONArray("cpu"), palette.accent, palette.muted, palette.field);
+                add(form, cpu, 6);
+                add(form, label("Крива GPU", 14, palette.text, true), 12);
+                FanCurveView gpu = new FanCurveView(this, profile.optJSONArray("gpu"), palette.accent, palette.muted, palette.field);
+                add(form, gpu, 6);
                 oemButton(forms, form, note, "Зберегти криву", () -> new JSONObject().put("fan", new JSONObject()
-                        .put("name", name).put("cpu", readOemCurve(cpu)).put("gpu", readOemCurve(gpu))));
+                        .put("name", name).put("cpu", cpu.toJson()).put("gpu", gpu.toJson())));
             }
         }
     }
@@ -1220,29 +1224,6 @@ public final class MainActivity extends Activity {
         String[] result = new String[values == null ? 0 : values.length()];
         for (int i = 0; i < result.length; i++) {
             result[i] = values.optString(i);
-        }
-        return result;
-    }
-
-    private static String formatOemCurve(JSONArray curve) {
-        java.util.StringJoiner pairs = new java.util.StringJoiner(" ");
-        for (int i = 0; curve != null && i < curve.length(); i++) {
-            JSONObject point = curve.optJSONObject(i);
-            if (point != null) {
-                pairs.add(point.optInt("temperature") + ":" + point.optInt("duty"));
-            }
-        }
-        return pairs.toString();
-    }
-
-    private static JSONArray readOemCurve(EditText input) throws Exception {
-        JSONArray result = new JSONArray();
-        for (String pair : input.getText().toString().trim().split("\\s+")) {
-            String[] values = pair.split(":", -1);
-            if (values.length != 2) {
-                throw new NumberFormatException();
-            }
-            result.put(new JSONObject().put("temperature", Integer.parseInt(values[0])).put("duty", Integer.parseInt(values[1])));
         }
         return result;
     }

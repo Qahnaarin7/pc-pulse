@@ -11,7 +11,10 @@ sealed class Gpu3DActivity : IDisposable
     {
         "dwm", "explorer", "sihost", "ShellExperienceHost", "StartMenuExperienceHost", "SearchHost",
         "LockApp", "TextInputHost", "Widgets", "ScreenClippingHost", "System", "svchost", "winlogon",
-        "PcPulse.Desktop"
+        "PcPulse.Desktop",
+        // Desktop apps that draw their UI on the GPU but are not games or 3D tools.
+        "claude", "ChatGPT", "Codex", "Code", "Discord", "Slack", "ms-teams", "Teams", "Telegram", "Spotify",
+        "msedgewebview2", "Notion", "Figma"
     };
 
     private readonly Gpu3DActivityPolicy policy = new();
@@ -67,17 +70,99 @@ sealed class Gpu3DActivity : IDisposable
         if (status != 0 || count > capacity / ItemSize)
             return Unavailable();
 
-        double peak = 0;
+        // Only the foreground application counts as a game or 3D program. Background apps that render their UI
+        // on the GPU (browsers, chat clients, launchers) must not hold the keyboard in temperature colours.
+        // A process that was foreground when it loaded the GPU stays tracked while it keeps rendering (Alt+Tab).
+        var foreground = ForegroundProcess();
+        var loads = new Dictionary<int, double>();
         for (var index = 0; index < count; index++)
         {
             var item = Marshal.PtrToStructure<CounterItem>(buffer + index * ItemSize);
             if (item.Status > 1 || !double.IsFinite(item.Value) || item.Value < Gpu3DActivityPolicy.EndPercent ||
-                !TryGetProcess(Marshal.PtrToStringUni(item.Name), out var pid) || IsWindowsProcess(pid))
+                !TryGetProcess(Marshal.PtrToStringUni(item.Name), out var pid))
                 continue;
-            peak = Math.Max(peak, item.Value);
+            loads[pid] = Math.Max(loads.GetValueOrDefault(pid), item.Value);
+        }
+        if (loads.Count > 0 && foreground > 4)
+        {
+            // Chromium/Electron apps and some engines render in a child GPU process: attribute it to its parent window.
+            var parents = ParentMap();
+            foreach (var pid in loads.Keys.ToArray())
+            {
+                if (pid != foreground && parents.TryGetValue(pid, out var parent) && parent == foreground)
+                    loads[foreground] = Math.Max(loads.GetValueOrDefault(foreground), loads[pid]);
+            }
+        }
+        return SelectLoad(loads, foreground, ref tracked, IsWindowsProcess);
+    }
+
+    private static Dictionary<int, int> ParentMap()
+    {
+        var map = new Dictionary<int, int>();
+        var snapshot = CreateToolhelp32Snapshot(2, 0);
+        if (snapshot == -1)
+            return map;
+        try
+        {
+            var entry = new ProcessEntry { Size = (uint)Marshal.SizeOf<ProcessEntry>() };
+            for (var ok = Process32FirstW(snapshot, ref entry); ok; ok = Process32NextW(snapshot, ref entry))
+                map[(int)entry.ProcessId] = (int)entry.ParentProcessId;
+        }
+        finally { CloseHandle(snapshot); }
+        return map;
+    }
+
+    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+    private struct ProcessEntry
+    {
+        public uint Size, Usage, ProcessId;
+        public nint DefaultHeapId;
+        public uint ModuleId, Threads, ParentProcessId;
+        public int PriorityClassBase;
+        public uint Flags;
+        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 260)] public string ExeFile;
+    }
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    private static extern nint CreateToolhelp32Snapshot(uint flags, uint processId);
+
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode)]
+    private static extern bool Process32FirstW(nint snapshot, ref ProcessEntry entry);
+
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode)]
+    private static extern bool Process32NextW(nint snapshot, ref ProcessEntry entry);
+
+    [DllImport("kernel32.dll")]
+    private static extern bool CloseHandle(nint handle);
+
+    private int tracked;
+
+    internal static double SelectLoad(IReadOnlyDictionary<int, double> loads, int foreground, ref int tracked, Func<int, bool> ignored)
+    {
+        if (foreground > 4 && !ignored(foreground) && loads.GetValueOrDefault(foreground) >= Gpu3DActivityPolicy.StartPercent)
+            tracked = foreground;
+        if (tracked != 0 && (!loads.ContainsKey(tracked) || ignored(tracked)))
+            tracked = 0;
+        double peak = 0;
+        foreach (var (pid, value) in loads)
+        {
+            if ((pid == foreground || pid == tracked) && !ignored(pid))
+                peak = Math.Max(peak, value);
         }
         return peak;
     }
+
+    private static int ForegroundProcess()
+    {
+        var window = GetForegroundWindow();
+        return window != 0 && GetWindowThreadProcessId(window, out var pid) != 0 ? (int)pid : 0;
+    }
+
+    [DllImport("user32.dll")]
+    private static extern nint GetForegroundWindow();
+
+    [DllImport("user32.dll")]
+    private static extern uint GetWindowThreadProcessId(nint window, out uint pid);
 
     private bool TryCollect()
     {
@@ -157,12 +242,13 @@ sealed class Gpu3DActivity : IDisposable
 sealed class Gpu3DActivityPolicy
 {
     internal const double EndPercent = 3;
+    internal const double StartPercent = 5;
     private int consecutive;
     public bool Active { get; private set; }
 
     public void Update(double? percent)
     {
-        var transition = Active ? !(percent >= EndPercent) : percent >= 5;
+        var transition = Active ? !(percent >= EndPercent) : percent >= StartPercent;
         consecutive = transition ? consecutive + 1 : 0;
         if (consecutive < (Active ? 4 : 2))
             return;

@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.Globalization;
 using System.Runtime.InteropServices;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 
 // User-facing keyboard lighting: named profiles with software effects (ported from KbRgb).
 // Ownership rule: exactly one writer at a time.
@@ -11,6 +12,7 @@ using System.Text.Json;
 //   * otherwise                                -> this engine writes the colour
 sealed record KeyboardEffectProfile(string Name, string Mode, string Color, string Color2, double Speed)
 {
+    [JsonIgnore]
     public bool IsValid => Name is { Length: > 0 and <= 40 } && KeyboardEffects.Modes.Contains(Mode) &&
         KeyboardEffects.TryParse(Color, out _) && KeyboardEffects.TryParse(Color2, out _) && Speed is >= 0.25 and <= 4;
 }

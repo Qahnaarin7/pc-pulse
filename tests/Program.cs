@@ -58,6 +58,18 @@ ExpectActivity(false, "Four quiet samples restore manual lighting");
 if (!Gpu3DActivity.TryGetProcess("pid_824_luid_0x00000000_0x0000FCFD_phys_0_eng_0_engtype_3D#1", out var graphicsPid) ||
     graphicsPid != 824 || Gpu3DActivity.TryGetProcess("pid_824_luid_x_phys_0_eng_1_engtype_VideoDecode", out _))
     throw new InvalidOperationException("Only the per-process 3D engine should count");
+var tracked = 0;
+bool NotIgnored(int pid) => false;
+var background = new Dictionary<int, double> { [100] = 40, [200] = 0 };
+if (Gpu3DActivity.SelectLoad(background, 200, ref tracked, NotIgnored) != 0)
+    throw new InvalidOperationException("Background GPU use (browser, chat UI) must not count as a game");
+var game = new Dictionary<int, double> { [300] = 60, [100] = 40 };
+if (Gpu3DActivity.SelectLoad(game, 300, ref tracked, NotIgnored) != 60 || tracked != 300)
+    throw new InvalidOperationException("The foreground 3D program must count and be tracked");
+if (Gpu3DActivity.SelectLoad(game, 200, ref tracked, NotIgnored) != 60)
+    throw new InvalidOperationException("A game behind Alt+Tab keeps counting while it renders");
+if (Gpu3DActivity.SelectLoad(background, 200, ref tracked, NotIgnored) != 0 || tracked != 0)
+    throw new InvalidOperationException("A closed game stops being tracked");
 Console.WriteLine("Keyboard 3D policy checks passed.");
 
 var calm = new EffectInputs(new KeyboardColor(255, 255, 255), 0, 0, 0.75);
