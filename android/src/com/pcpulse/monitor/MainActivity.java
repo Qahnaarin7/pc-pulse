@@ -1089,6 +1089,40 @@ public final class MainActivity extends Activity {
 
     private void showOemForms(LinearLayout forms, JSONObject state, TextView note) {
         forms.removeAllViews();
+        JSONObject duty = state.optJSONObject("fanDuty");
+        JSONObject switches = state.optJSONObject("switches");
+        if (duty != null || switches != null) {
+            LinearLayout form = oemCard(forms, "Вентилятори та пристрої");
+            if (duty != null) {
+                add(form, label("Вентилятор CPU · " + (duty.isNull("cpuPercent") ? "—" : duty.optInt("cpuPercent") + "%")
+                        + "\nВентилятор GPU · " + (duty.isNull("gpuPercent") ? "—" : duty.optInt("gpuPercent") + "%"),
+                        15, palette.text, false), 6);
+            }
+            if (switches != null) {
+                String[][] items = {{"webcam", "Вебкамера"}, {"touchpad", "Тачпад"}};
+                for (String[] item : items) {
+                    if (switches.isNull(item[0])) {
+                        continue;
+                    }
+                    Switch toggle = new Switch(this);
+                    toggle.setText(item[1]);
+                    toggle.setTextColor(palette.text);
+                    toggle.setChecked(switches.optBoolean(item[0]));
+                    styleSwitch(toggle);
+                    toggle.setOnClickListener(view -> {
+                        try {
+                            ((OemRequest) forms.getTag()).send(new JSONObject().put("switch", item[0]).put("switchOn", toggle.isChecked()));
+                        } catch (Exception ignored) {
+                        }
+                    });
+                    add(form, toggle, 8);
+                }
+                if (!switches.isNull("airplane")) {
+                    add(form, label("Режим польоту · " + (switches.optBoolean("airplane") ? "увімкнено" : "вимкнено")
+                            + " (керується Windows)", 14, palette.muted, false), 8);
+                }
+            }
+        }
         if (!state.isNull("power")) {
             LinearLayout form = oemCard(forms, "Профіль живлення");
             String[] modes = {"quiet", "performance", "entertainment"};

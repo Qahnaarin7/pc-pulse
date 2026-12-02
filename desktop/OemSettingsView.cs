@@ -208,6 +208,30 @@ internal sealed class OemSettingsView : StackPanel
         cards.Children.Clear();
         if (settings is null)
             return;
+        if (settings.FanDuty is not null || settings.Switches is not null)
+        {
+            var card = Card("Вентилятори та пристрої");
+            if (settings.FanDuty is { } fans)
+                card.Children.Add(new TextBlock { Margin = new Thickness(0, 6, 0, 0),
+                    Text = $"Вентилятор CPU · {(fans.CpuPercent is int c ? c + "%" : "—")}    Вентилятор GPU · {(fans.GpuPercent is int g ? g + "%" : "—")}" });
+            if (settings.Switches is { } switches)
+            {
+                AddSwitch("Вебкамера", "webcam", switches.Webcam);
+                AddSwitch("Тачпад", "touchpad", switches.Touchpad);
+                if (switches.Airplane is bool airplane)
+                    card.Children.Add(new TextBlock { Margin = new Thickness(0, 8, 0, 0),
+                        Text = $"Режим польоту · {(airplane ? "увімкнено" : "вимкнено")} (керується Windows)" });
+            }
+            void AddSwitch(string caption, string name, bool? state)
+            {
+                if (state is not bool on)
+                    return;
+                var box = new CheckBox { Content = caption, IsChecked = on, Margin = new Thickness(0, 8, 0, 0) };
+                box.SetResourceReference(Control.ForegroundProperty, "Ink");
+                box.Click += async (_, _) => await Save(new OemChange(Switch: name, SwitchOn: box.IsChecked == true));
+                card.Children.Add(box);
+            }
+        }
         if (settings.Power is { } currentPower)
         {
             var card = Card("Профіль живлення");
