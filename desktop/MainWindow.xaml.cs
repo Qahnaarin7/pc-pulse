@@ -39,7 +39,10 @@ public partial class MainWindow : Window
         refresh.Tick += (_, _) => Refresh();
         InitializeComponent();
         oem = new OemSettingsView(bridge);
-        OemSettingsHost.Content = oem;
+        DevicesHost.Content = oem.Devices;
+        LightingHost.Content = oem.Lighting;
+        CoolingHost.Content = oem.Cooling;
+        PowerHost.Content = oem.Power;
         SourceInitialized += (_, _) => ApplyTitleBar();
         ComputerTitle.Text = Environment.MachineName;
         using var run = Registry.CurrentUser.OpenSubKey(RunKey);
@@ -74,7 +77,7 @@ public partial class MainWindow : Window
         var route = current.Phone;
         PhoneStatus.Text = route is null ? "Телефон від’єднано" : $"Телефон підключено · {route}";
         PhoneStatus.SetResourceReference(TextBlock.ForegroundProperty, route is null ? "Muted" : "Accent");
-        if (tab == 2)
+        if (tab >= 2)
         {
             UpdateAddresses();
             RenderProtection(current.Protection);
@@ -99,15 +102,26 @@ public partial class MainWindow : Window
     private void OverviewClicked(object sender, RoutedEventArgs args) => SelectTab(0);
     private void ProcessesClicked(object sender, RoutedEventArgs args) => SelectTab(1);
     private void SettingsClicked(object sender, RoutedEventArgs args) => SelectTab(2);
+    private void LaptopClicked(object sender, RoutedEventArgs args) => SelectTab(3);
 
-    private void SettingsCategoryClicked(object sender, RoutedEventArgs args)
+    private int laptopCategory = 3;
+    private int generalCategory;
+
+    private void SettingsCategoryClicked(object sender, RoutedEventArgs args) =>
+        ShowCategory(int.Parse((string)((Button)sender).Tag));
+
+    private void ShowCategory(int category)
     {
-        settingsCategory = int.Parse((string)((Button)sender).Tag);
-        ConnectionSettings.Visibility = settingsCategory == 0 ? Visibility.Visible : Visibility.Collapsed;
-        HardwareSettings.Visibility = settingsCategory == 1 ? Visibility.Visible : Visibility.Collapsed;
-        AppearanceSettings.Visibility = settingsCategory == 2 ? Visibility.Visible : Visibility.Collapsed;
+        settingsCategory = category;
+        if (category >= 3) laptopCategory = category; else generalCategory = category;
+        ConnectionSettings.Visibility = category == 0 ? Visibility.Visible : Visibility.Collapsed;
+        AppearanceSettings.Visibility = category == 2 ? Visibility.Visible : Visibility.Collapsed;
+        DevicesSettings.Visibility = category == 3 ? Visibility.Visible : Visibility.Collapsed;
+        LightingSettings.Visibility = category == 4 ? Visibility.Visible : Visibility.Collapsed;
+        CoolingSettings.Visibility = category == 5 ? Visibility.Visible : Visibility.Collapsed;
+        PowerSettings.Visibility = category == 6 ? Visibility.Visible : Visibility.Collapsed;
         SettingsScroll.ScrollToTop();
-        if (settingsCategory == 1)
+        if (category >= 3)
             _ = oem.LoadAsync();
         UpdateButtons();
     }
@@ -115,10 +129,14 @@ public partial class MainWindow : Window
     private void SelectTab(int index)
     {
         tab = index;
-        refresh.Interval = TimeSpan.FromSeconds(index == 0 ? 2 : 5);
+        refresh.Interval = TimeSpan.FromSeconds(index is 0 or 3 ? 2 : 5);
         OverviewPanel.Visibility = index == 0 ? Visibility.Visible : Visibility.Collapsed;
         ProcessPanel.Visibility = index == 1 ? Visibility.Visible : Visibility.Collapsed;
-        SettingsPanel.Visibility = index == 2 ? Visibility.Visible : Visibility.Collapsed;
+        SettingsPanel.Visibility = index >= 2 ? Visibility.Visible : Visibility.Collapsed;
+        LaptopCategories.Visibility = index == 3 ? Visibility.Visible : Visibility.Collapsed;
+        SettingsCategories.Visibility = index == 2 ? Visibility.Visible : Visibility.Collapsed;
+        if (index >= 2)
+            ShowCategory(index == 3 ? laptopCategory : generalCategory);
         UpdateButtons();
         CancelRefresh();
         Refresh();
@@ -156,6 +174,8 @@ public partial class MainWindow : Window
                 var reply = await bridge.SendAsync<DesktopStatus>(new DesktopCommand("status"), current.Token);
                 if (!current.IsCancellationRequested && IsVisible && reply is not null)
                     RenderStatus(reply);
+                if (tab == 3 && settingsCategory == 3 && !current.IsCancellationRequested)
+                    await oem.RefreshDevicesAsync(current.Token);
             }
         }
         catch (OperationCanceledException) { }
@@ -586,6 +606,7 @@ public partial class MainWindow : Window
         Brush("Muted", day ? "#46586E" : "#B8C5DB");
         Brush("Primary", day ? "#075DB6" : "#1468B8");
         Brush("Accent", day ? "#075DB6" : "#9BB8FF");
+        Brush("AccentSoft", day ? "#DCEBFB" : "#23395A");
         Brush("Thermal", day ? "#A74317" : "#FFC28F");
         UpdateButtons();
         ApplyTitleBar();
@@ -607,14 +628,18 @@ public partial class MainWindow : Window
         SelectStyle(OverviewTab, tab == 0);
         SelectStyle(ProcessTab, tab == 1);
         SelectStyle(SettingsTab, tab == 2);
+        SelectStyle(LaptopTab, tab == 3);
         SelectStyle(SystemTheme, themeMode == "system");
         SelectStyle(DayTheme, themeMode == "day");
         SelectStyle(NightTheme, themeMode == "night");
         SelectStyle(SortCpu, !ramSort);
         SelectStyle(SortRam, ramSort);
         SelectStyle(ConnectionCategory, settingsCategory == 0);
-        SelectStyle(HardwareCategory, settingsCategory == 1);
         SelectStyle(AppearanceCategory, settingsCategory == 2);
+        SelectStyle(DevicesCategory, settingsCategory == 3);
+        SelectStyle(LightingCategory, settingsCategory == 4);
+        SelectStyle(CoolingCategory, settingsCategory == 5);
+        SelectStyle(PowerCategory, settingsCategory == 6);
     }
 
     private void SelectStyle(Button button, bool selected) =>

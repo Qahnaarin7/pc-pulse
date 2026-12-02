@@ -5,9 +5,11 @@ sealed record OemKeyboard(int Red, int Green, int Blue, int Brightness, bool Tim
 sealed record OemCharge(string Mode, int Start, int Stop, int[] StartChoices, int[] StopChoices);
 sealed record OemFanPoint(int Temperature, int Duty);
 sealed record OemFanProfile(string Name, OemFanPoint[] Cpu, OemFanPoint[] Gpu);
-sealed record OemControls(OemKeyboard? Keyboard, OemCharge? Charge, string? Power, OemFanProfile[] FanProfiles);
+sealed record OemFanDuty(int? CpuPercent, int? GpuPercent);
+sealed record OemControls(OemKeyboard? Keyboard, OemCharge? Charge, string? Power, OemFanProfile[] FanProfiles,
+    OemFanDuty? FanDuty = null, OemPreferences? Preferences = null);
 sealed record OemChange(OemKeyboard? Keyboard = null, string? ChargeMode = null, int Start = 0, int Stop = 0,
-    string? Power = null, OemFanProfile? Fan = null);
+    string? Power = null, OemFanProfile? Fan = null, string? Switch = null, bool SwitchOn = false);
 sealed record OemResult(bool Applied, string? Error, OemControls? Controls);
 
 sealed partial class GigabyteCooling
@@ -18,12 +20,56 @@ sealed partial class GigabyteCooling
     private WriteSetting? writeSetting;
     private static readonly byte[] BrightnessValues = [0, 47, 95, 143, 191];
 
-    internal OemControls ReadControls() => new(ReadKeyboard(), ReadCharge(), PowerName(ReadSettingByte(1, 1)), ReadProfiles());
+    internal OemControls ReadControls() => new(ReadKeyboard(), ReadCharge(), PowerName(ReadSettingByte(1, 1)), ReadProfiles(),
+        ReadFanDuty(), ReadPreferences());
+
+    // Clevo WMI commands, documented in tuxedo-drivers (clevo_interfaces.h).
+    private const int GetFanInfo1 = 0x63, GetFanInfo2 = 0x64;
+    private const int GetWebcam = 0x06, GetTouchpad = 0x09;
+    private const int SetWebcam = 0x22, SetTouchpad = 0x2A;
+
+    private OemFanDuty? ReadFanDuty()
+    {
+        int? Duty(int command) => ReadInteger(command) is int raw && (raw & 0xFF) is var duty ? (int)Math.Round(duty * 100 / 255.0) : null;
+        var cpu = Duty(GetFanInfo1);
+        var gpu = Duty(GetFanInfo2);
+        return cpu is null && gpu is null ? null : new OemFanDuty(cpu, gpu);
+    }
+
+    private bool? ReadSwitch(int command) => ReadInteger(command) is int raw && (raw & 0xFF) is 0 or 1 ? (raw & 0xFF) == 1 : null;
+
+    private string? ApplySwitch(string name, bool on)
+    {
+        var (get, set) = name switch
+        {
+            "webcam" => (GetWebcam, SetWebcam),
+            "touchpad" => (GetTouchpad, SetTouchpad),
+            _ => (0, 0)
+        };
+        if (get == 0)
+            return "invalid";
+        // Only write when the state reads back as a clean on/off value; confirm, otherwise restore.
+        if (ReadSwitch(get) is not bool before)
+            return "unsupported";
+        if (before == on)
+            return null;
+        if (WriteInteger(set, on ? 1u : 0u))
+        {
+            for (var attempt = 0; attempt < 5; attempt++)
+            {
+                Thread.Sleep(60);
+                if (ReadSwitch(get) == on)
+                    return null;
+            }
+        }
+        WriteInteger(set, before ? 1u : 0u);
+        return "unconfirmed";
+    }
 
     internal OemResult ApplyControls(OemChange change, bool keyboardTemperature, bool thermalBusy)
     {
         var count = (change.Keyboard is null ? 0 : 1) + (change.ChargeMode is null ? 0 : 1) +
-            (change.Power is null ? 0 : 1) + (change.Fan is null ? 0 : 1);
+            (change.Power is null ? 0 : 1) + (change.Fan is null ? 0 : 1) + (change.Switch is null ? 0 : 1);
         if (count != 1)
             return new OemResult(false, "invalid", null);
         string? error;
@@ -33,6 +79,8 @@ sealed partial class GigabyteCooling
             error = ApplyCharge(charge, change.Start, change.Stop);
         else if (change.Power is { } power)
             error = thermalBusy ? "thermal" : ApplyPower(power);
+        else if (change.Switch is { } toggle)
+            error = ApplyPreference(toggle, change.SwitchOn);
         else
             error = thermalBusy ? "thermal" : SaveFan(change.Fan!);
         return new OemResult(error is null, error, ReadControls());

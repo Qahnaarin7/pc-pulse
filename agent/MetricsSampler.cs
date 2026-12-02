@@ -105,6 +105,21 @@ sealed class MetricsSampler(bool sensorsEnabled) : IDisposable
         }
     }
 
+    public OemPreferences? ReadPreferences()
+    {
+        lock (sensorLock) return gigabyte.Value?.ReadPreferences();
+    }
+
+    // Non-blocking variant for animated effects: skips a frame instead of waiting behind a sensor scan.
+    public bool TryChangeKeyboardColor(KeyboardColor color)
+    {
+        if (!Monitor.TryEnter(sensorLock, 20))
+            return false;
+        try { return gigabyte.Value?.SetKeyboardColor(color) == true; }
+        catch (Exception) { return false; }
+        finally { Monitor.Exit(sensorLock); }
+    }
+
     public CoolingResponse? SetCoolingMode(bool maximum)
     {
         if (!sensorsEnabled)

@@ -196,6 +196,15 @@ final class PcConnection {
         return fetch("/v1/keyboard-temperature", "GET");
     }
 
+    JSONObject lightingStatus() throws Exception {
+        return fetch("/v1/keyboard-lighting", "GET");
+    }
+
+    JSONObject saveLighting(JSONObject change) throws Exception {
+        String payload = Base64.encodeToString(change.toString().getBytes(StandardCharsets.UTF_8), BASE64);
+        return fetch("/v1/keyboard-lighting?payload=" + payload, "POST");
+    }
+
     JSONObject oemControls() throws Exception {
         return fetch("/v1/gigabyte", "GET");
     }

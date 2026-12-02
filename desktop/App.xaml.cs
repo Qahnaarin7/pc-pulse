@@ -165,6 +165,9 @@ public partial class App : Application
             case "thermal": return command.Protection is { } settings ? protection!.Configure(settings) : null;
             case "keyboard": return command.Keyboard is { } thresholds ? protection!.ConfigureKeyboard(thresholds) : null;
             case "oem": return sampler!.ReadOemControls();
+            case "lighting": return protection!.GetLighting();
+            case "preferences": return sampler!.ReadPreferences();
+            case "lighting-save": return command.Lighting is { } lighting ? protection!.ConfigureLighting(lighting) : null;
             case "oem-save": return command.Oem is { } oem ? protection!.ConfigureOem(oem) : null;
             case "system": return WindowsControls.Read();
             case "system-save": return command.System is { } system ? WindowsControls.Apply(system) : null;

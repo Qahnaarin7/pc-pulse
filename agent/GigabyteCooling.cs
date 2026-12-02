@@ -16,6 +16,7 @@ sealed partial class GigabyteCooling : IDisposable
     private readonly ReadBuffer readBuffer;
     private readonly ReadSetting readSetting;
     private readonly WriteCommand writeCommand;
+    private ReadIntegerFn? readInteger;
     public bool SupportsKeyboard { get; private set; }
 
     private GigabyteCooling(nint library)
@@ -152,8 +153,32 @@ sealed partial class GigabyteCooling : IDisposable
     {
         if (extendedLibrary != 0)
             NativeLibrary.Free(extendedLibrary);
+        if (airplaneLibrary != 0)
+            NativeLibrary.Free(airplaneLibrary);
         NativeLibrary.Free(library);
     }
+
+    // Documented Clevo WMI query (see tuxedo-drivers clevo_interfaces.h). Read-only.
+    internal int? ReadInteger(int command)
+    {
+        try
+        {
+            readInteger ??= Resolve<ReadIntegerFn>("GetDCHU_Data_Integer");
+            var value = 0;
+            readInteger(command, ref value);
+            return value;
+        }
+        catch (Exception error) when (error is EntryPointNotFoundException or SEHException) { return null; }
+    }
+
+    internal bool WriteInteger(int command, uint value)
+    {
+        var data = BitConverter.GetBytes(value);
+        return writeCommand(command, data, data.Length) == command;
+    }
+
+    [UnmanagedFunctionPointer(CallingConvention.Winapi)]
+    private delegate int ReadIntegerFn(int command, ref int data);
 
     [UnmanagedFunctionPointer(CallingConvention.Winapi)]
     private delegate int ReadBuffer(int command, [Out] byte[] data);

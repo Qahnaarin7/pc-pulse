@@ -76,6 +76,7 @@
         <StackPanel Grid.Row="1" Orientation="Horizontal" Margin="0,0,0,13">
             <Button x:Name="OverviewTab" Content="Огляд" Click="OverviewClicked" MinWidth="112" />
             <Button x:Name="ProcessTab" Content="Процеси" Click="ProcessesClicked" MinWidth="112" Margin="8,0,0,0" />
+            <Button x:Name="LaptopTab" Content="Ноутбук" Click="LaptopClicked" MinWidth="112" Margin="8,0,0,0" />
             <Button x:Name="SettingsTab" Content="Налаштування" Click="SettingsClicked" MinWidth="130" Margin="8,0,0,0" />
         </StackPanel>
         <ScrollViewer x:Name="OverviewPanel" Grid.Row="2" VerticalScrollBarVisibility="Auto">
@@ -181,9 +182,16 @@
         <Grid x:Name="SettingsPanel" Grid.Row="2" Visibility="Collapsed">
             <Grid.ColumnDefinitions><ColumnDefinition Width="164" /><ColumnDefinition /></Grid.ColumnDefinitions>
             <StackPanel Margin="0,0,16,0">
-                <Button x:Name="ConnectionCategory" Content="Підключення" Tag="0" Click="SettingsCategoryClicked" Margin="0,0,0,8" />
-                <Button x:Name="HardwareCategory" Content="Обладнання" Tag="1" Click="SettingsCategoryClicked" Margin="0,0,0,8" />
-                <Button x:Name="AppearanceCategory" Content="Вигляд і запуск" Tag="2" Click="SettingsCategoryClicked" />
+                <StackPanel x:Name="LaptopCategories" Visibility="Collapsed">
+                    <Button x:Name="DevicesCategory" Content="Пристрої" Tag="3" Click="SettingsCategoryClicked" Margin="0,0,0,8" />
+                    <Button x:Name="LightingCategory" Content="Підсвітка" Tag="4" Click="SettingsCategoryClicked" Margin="0,0,0,8" />
+                    <Button x:Name="CoolingCategory" Content="Охолодження" Tag="5" Click="SettingsCategoryClicked" Margin="0,0,0,8" />
+                    <Button x:Name="PowerCategory" Content="Живлення й заряд" Tag="6" Click="SettingsCategoryClicked" Margin="0,0,0,8" />
+                </StackPanel>
+                <StackPanel x:Name="SettingsCategories">
+                    <Button x:Name="ConnectionCategory" Content="Підключення" Tag="0" Click="SettingsCategoryClicked" Margin="0,0,0,8" />
+                    <Button x:Name="AppearanceCategory" Content="Вигляд і запуск" Tag="2" Click="SettingsCategoryClicked" />
+                </StackPanel>
             </StackPanel>
             <ScrollViewer x:Name="SettingsScroll" Grid.Column="1" VerticalScrollBarVisibility="Auto">
               <StackPanel Margin="0,0,9,0">
@@ -255,29 +263,11 @@
                     </StackPanel>
                 </Border>
                </StackPanel>
-               <StackPanel x:Name="HardwareSettings" Visibility="Collapsed">
-                <Border Style="{StaticResource Card}">
-                    <StackPanel>
-                        <TextBlock Text="Термозахист" FontSize="19" FontWeight="SemiBold" />
-                        <TextBlock Text="PC Pulse вмикає максимальні оберти на ПК, коли CPU або GPU досягає порога. Працює і в треї."
-                            Style="{StaticResource Muted}" Margin="0,7,0,0" />
-                        <CheckBox x:Name="ProtectEnabled" Content="Максимум на критичній температурі" Margin="0,12,0,10"
-                            Foreground="{DynamicResource Ink}" />
-                        <StackPanel Orientation="Horizontal">
-                            <TextBlock Text="CPU, °C" VerticalAlignment="Center" Margin="0,0,8,0" />
-                            <TextBox x:Name="ProtectCpu" Width="55" MaxLength="3" VerticalContentAlignment="Center"
-                                AutomationProperties.Name="Критична температура CPU"
-                                Background="{DynamicResource Field}" Foreground="{DynamicResource Ink}" BorderBrush="{DynamicResource Line}" />
-                            <TextBlock Text="GPU, °C" VerticalAlignment="Center" Margin="16,0,8,0" />
-                            <TextBox x:Name="ProtectGpu" Width="55" MaxLength="3" VerticalContentAlignment="Center"
-                                AutomationProperties.Name="Критична температура GPU"
-                                Background="{DynamicResource Field}" Foreground="{DynamicResource Ink}" BorderBrush="{DynamicResource Line}" />
-                            <Button x:Name="SaveProtection" Content="Зберегти" Click="ProtectionClicked" Margin="15,0,0,0" />
-                        </StackPanel>
-                        <TextBlock x:Name="ProtectionState" Style="{StaticResource Muted}" Margin="0,9,0,0" />
-                        <TextBlock x:Name="ProtectionFeedback" Style="{StaticResource Muted}" Margin="0,3,0,0" />
-                    </StackPanel>
-                </Border>
+               <StackPanel x:Name="DevicesSettings" Visibility="Collapsed">
+                <ContentControl x:Name="DevicesHost" />
+               </StackPanel>
+               <StackPanel x:Name="LightingSettings" Visibility="Collapsed">
+                <ContentControl x:Name="LightingHost" />
                 <Border Style="{StaticResource Card}">
                     <StackPanel>
                         <TextBlock Text="Температура кольором клавіатури" FontSize="19" FontWeight="SemiBold" />
@@ -285,7 +275,7 @@
                             Margin="0,12,0,10" Foreground="{DynamicResource Ink}" />
                         <CheckBox x:Name="Keyboard3DOnly" Content="Лише в іграх та 3D-програмах"
                             Margin="0,0,0,6" Foreground="{DynamicResource Ink}" />
-                        <TextBlock Text="Поза 3D використовується колір із розділу «Ручна підсвітка клавіатури»."
+                        <TextBlock Text="Поза 3D світить активний профіль підсвітки."
                             Style="{StaticResource Muted}" Margin="0,0,0,12" />
                         <UniformGrid Columns="2" Margin="0,1,0,8">
                             <StackPanel Margin="0,0,10,8">
@@ -319,7 +309,34 @@
                         <TextBlock x:Name="KeyboardFeedback" Style="{StaticResource Muted}" Margin="0,6,0,0" />
                     </StackPanel>
                 </Border>
-                <ContentControl x:Name="OemSettingsHost" />
+               </StackPanel>
+               <StackPanel x:Name="CoolingSettings" Visibility="Collapsed">
+                <ContentControl x:Name="CoolingHost" />
+                <Border Style="{StaticResource Card}">
+                    <StackPanel>
+                        <TextBlock Text="Термозахист" FontSize="19" FontWeight="SemiBold" />
+                        <TextBlock Text="PC Pulse вмикає максимальні оберти на ПК, коли CPU або GPU досягає порога. Працює і в треї."
+                            Style="{StaticResource Muted}" Margin="0,7,0,0" />
+                        <CheckBox x:Name="ProtectEnabled" Content="Максимум на критичній температурі" Margin="0,12,0,10"
+                            Foreground="{DynamicResource Ink}" />
+                        <StackPanel Orientation="Horizontal">
+                            <TextBlock Text="CPU, °C" VerticalAlignment="Center" Margin="0,0,8,0" />
+                            <TextBox x:Name="ProtectCpu" Width="55" MaxLength="3" VerticalContentAlignment="Center"
+                                AutomationProperties.Name="Критична температура CPU"
+                                Background="{DynamicResource Field}" Foreground="{DynamicResource Ink}" BorderBrush="{DynamicResource Line}" />
+                            <TextBlock Text="GPU, °C" VerticalAlignment="Center" Margin="16,0,8,0" />
+                            <TextBox x:Name="ProtectGpu" Width="55" MaxLength="3" VerticalContentAlignment="Center"
+                                AutomationProperties.Name="Критична температура GPU"
+                                Background="{DynamicResource Field}" Foreground="{DynamicResource Ink}" BorderBrush="{DynamicResource Line}" />
+                            <Button x:Name="SaveProtection" Content="Зберегти" Click="ProtectionClicked" Margin="15,0,0,0" />
+                        </StackPanel>
+                        <TextBlock x:Name="ProtectionState" Style="{StaticResource Muted}" Margin="0,9,0,0" />
+                        <TextBlock x:Name="ProtectionFeedback" Style="{StaticResource Muted}" Margin="0,3,0,0" />
+                    </StackPanel>
+                </Border>
+               </StackPanel>
+               <StackPanel x:Name="PowerSettings" Visibility="Collapsed">
+                <ContentControl x:Name="PowerHost" />
                </StackPanel>
               </StackPanel>
             </ScrollViewer>

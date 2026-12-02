@@ -13,6 +13,7 @@ sealed class ThermalProtection : IAsyncDisposable
     private readonly CancellationTokenSource stopping = new();
     private readonly Task monitor;
     private readonly KeyboardTemperatureIndicator keyboard;
+    private readonly KeyboardLighting lighting;
     private ProtectionSettings settings;
     private CoolingPolicy policy = new();
 
@@ -20,6 +21,8 @@ sealed class ThermalProtection : IAsyncDisposable
     {
         this.sampler = sampler;
         keyboard = new KeyboardTemperatureIndicator(sampler);
+        lighting = new KeyboardLighting(sampler);
+        keyboard.HandsBackToProfile = () => lighting.TakesOverRestore;
         settings = Load();
         monitor = Task.Run(MonitorAsync);
     }
@@ -28,6 +31,10 @@ sealed class ThermalProtection : IAsyncDisposable
     {
         lock (gate) return keyboard.Read();
     }
+
+    public KeyboardLightingStatus GetLighting() => lighting.Read();
+
+    public KeyboardLightingStatus? ConfigureLighting(KeyboardLightingChange change) => lighting.Change(change);
 
     public OemResult ConfigureOem(OemChange change)
     {
@@ -43,6 +50,7 @@ sealed class ThermalProtection : IAsyncDisposable
         lock (gate)
         {
             var result = keyboard.Configure(requested);
+            lighting.SetOverride(keyboard.UsesTemperatureColor);
             if (result is not null && settingsChanged.CurrentCount == 0)
                 settingsChanged.Release();
             return result;
@@ -130,6 +138,7 @@ sealed class ThermalProtection : IAsyncDisposable
             lock (gate)
             {
                 var keyboardActive = keyboard.UpdateActivity();
+                lighting.SetOverride(keyboard.UsesTemperatureColor);
                 if (!keyboardActive && (!settings.Enabled || !sampler.SupportsCooling()))
                     return;
             }
@@ -155,6 +164,7 @@ sealed class ThermalProtection : IAsyncDisposable
                 }
                 if (keyboard.UsesTemperatureColor)
                     keyboard.Apply(reading);
+                lighting.SetOverride(keyboard.UsesTemperatureColor);
             }
         }
         catch (Exception)
@@ -197,6 +207,7 @@ sealed class ThermalProtection : IAsyncDisposable
         await monitor;
         try { keyboard.Stop(); }
         catch (Exception) { }
+        lighting.Dispose();
         settingsChanged.Dispose();
         stopping.Dispose();
     }

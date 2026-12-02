@@ -66,15 +66,23 @@ The Windows agent samples locally, including when it is in the tray and the phon
 
 Fan control currently supports the GIGABYTE G6X 9KG with the Control Center driver and an available Auto or Full Speed profile. The thermal feature supplements the hardware's built-in protection. The hardware can react independently of Windows sampling or sensor availability. [GIGABYTE G6X manual](https://download.gigabyte.com/FileList/Manual/GIGABYTE_G6X_E-Manual_V1.0.pdf) · [Intel Digital Thermal Sensor](https://edc.intel.com/content/www/us/en/design/products/platforms/details/raptor-lake-s/13th-generation-core-processors-datasheet-volume-1-of-2/005/digital-thermal-sensor/)
 
+### Keyboard lighting profiles
+
+On the GIGABYTE G6X 9KG, **Settings → Hardware → Keyboard lighting** on Windows or Android manages named lighting profiles. Each profile has an effect, a main and a second color, and a speed. Available effects: Control Center color (keeps the color stored by the vendor app), static color, breathing, rainbow, pulse, two-color blend, candle, police, reactive keys, and typing heat. The keyboard has a single RGB zone, so the whole keyboard shows one color at a time. The Windows view shows a live preview of the selected effect.
+
+Reactive keys flash a color for the group of each pressed key (movement keys, letters, digits, Enter, Backspace, function keys, modifiers). Typing heat shifts from blue to red with typing speed. For these two effects the agent records only the time and key group of each press, never the key itself or any text, and it stops listening when another effect is active.
+
+Profiles are stored on the PC and are the same on every connected device. If the standalone KbRgb prototype is running, PC Pulse reports a conflict and leaves the keyboard alone until KbRgb exits. **Import from KbRgb** adds its saved settings as a profile.
+
 ### Keyboard temperature colors
 
-On the GIGABYTE G6X 9KG, choose the everyday keyboard color, brightness, and idle timeout under **Settings → Hardware → Manual keyboard lighting** on either device. The same page has keyboard temperature colors with separate yellow and red CPU and GPU thresholds. The highest severity sets the color. Cooling by 3 °C below a threshold allows the lighter color to return.
+The same page has keyboard temperature colors with separate yellow and red CPU and GPU thresholds. The highest severity sets the color. Cooling by 3 °C below a threshold allows the lighter color to return.
 
-Enable **Only in games and 3D apps** to use the saved RGB color during normal desktop use. While that mode is enabled, the Windows agent checks the per-process Windows 3D graphics counters at two-second intervals, excludes the desktop compositor and Windows shell, and switches on sustained 3D activity. It restores the saved manual color after four quiet samples. A browser rendering a demanding 3D scene can also activate the mode. Enable temperature colors without the 3D option to display them continuously. Fan protection and phone alerts follow their own settings. [Windows GPU engine counters](https://devblogs.microsoft.com/directx/gpus-in-the-task-manager/)
+Enable **Only in games and 3D apps** to keep your lighting profile during normal desktop use. While that mode is enabled, the Windows agent checks the per-process Windows 3D graphics counters every two seconds. Only the foreground application counts, including its child GPU process, and a game behind Alt+Tab keeps counting while it renders. Background apps that draw their interface on the GPU, the desktop compositor, and the Windows shell are ignored. Sustained 3D activity switches the keyboard to green, yellow, or red; after four quiet samples the active lighting profile returns, including changes made to it while the game was running. Enable temperature colors without the 3D option to display them continuously. Fan protection and phone alerts follow their own settings. [Windows GPU engine counters](https://devblogs.microsoft.com/directx/gpus-in-the-task-manager/)
 
 ### Hardware controls
 
-The Windows and Android hardware pages control Windows volume and compatible built-in screen brightness. The G6X 9KG also supports Quiet, Performance, and Entertainment power profiles, FlexiCharger, and editing the CPU and GPU points in saved vendor fan profiles. Selecting Custom fan mode, IQST, Noiseless, the GPU MUX, and Flexikey still requires Control Center. Gigabyte features use the installed vendor driver, and FlexiCharger uses a component from the installed Control Center package.
+On the G6X 9KG, the Windows **Laptop** tab and the Android **Settings → Laptop** section have four pages. **Devices** shows Control Center style tiles for Win key lock, Win/Fn swap, Fn lock, camera, touch pad, flight mode, and Num/Scroll/Caps Lock; each change mirrors what Control Center writes and is confirmed by reading the state back. **Lighting** holds the effect buttons, the profile editor, keyboard brightness and timer, and temperature colors. **Cooling** shows fan duty and the draggable CPU and GPU curve editors next to thermal protection. **Power** switches Quiet, Performance, and Entertainment profiles and FlexiCharger. Turning on flight mode disconnects the phone until it is turned off on the PC. Selecting Custom fan mode, IQST, Noiseless, the GPU MUX, and Flexikey still requires Control Center. See [Control Center parity](docs/control-center-parity.md) for the full status and the vendor components each function depends on.
 
 ## Hardware compatibility
 
@@ -86,7 +94,7 @@ Windows builds use the .NET 10 SDK, Python 3.10 or later, and WiX Toolset 3.14.1
 
 ```powershell
 dotnet publish .\desktop\PcPulse.Desktop.csproj -c Release -r win-x64 --self-contained true -o .\dist\win-x64
-python .\installer\build.py --wix C:\path\to\wix --payload .\dist\win-x64 --version 0.7.0 --out .\dist\PC-Pulse-Windows-x64.msi
+python .\installer\build.py --wix C:\path\to\wix --payload .\dist\win-x64 --version 0.8.0 --out .\dist\PC-Pulse-Windows-x64.msi
 ```
 
 For Arm64, use `-r win-arm64` with .NET and `--architecture arm64` with the installer script. Use `--port` to run a Windows test instance on a different TCP port. Pairing credentials and thermal settings are kept in the local Windows user profile.
